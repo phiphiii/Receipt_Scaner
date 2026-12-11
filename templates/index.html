@@ -35,7 +35,7 @@
                     Kategorie przypisuje się na stronie paragonu.</a>
                 <br><br>
 
-                <!--formularz do wrzucania zaznaczonych paragonów do kosza-->
+                <!--form that moves the selected receipts to the bin-->
                 <form method="post" action="{{ url_for('trash_selected') }}" id="lista_form" onsubmit="return usunParagony()">
                     <div class="tytul">
                         <h2>Paragony</h2>
@@ -68,7 +68,7 @@
                                     {% if r.readability != "czytelny" %}<a class="znaczek wyblakly" title="Wyblakły druk (test OCR liczy go osobno)">{{ "lekko wyblakły" if r.readability == "lekko_wyblakly" else "wyblakły" }}</a>{% endif %}
                                     {% if r.reference %}<a class="znaczek wzorzec" title="Sprawdzony ręcznie, wzorzec do testu OCR (test_ocr.py)">sprawdzony</a>{% endif %}
                                 </td>
-                                <!--stopPropagation żeby kliknięcie w checkbox nie otwierało paragonu-->
+                                <!--stopPropagation so that clicking the checkbox does not open the receipt-->
                                 <td class="srodek" onclick="event.stopPropagation()"><input type="checkbox" name="wybrane" value="{{ r.session }}" onchange="guzikKosza()"></td>
                             </tr>
                             {% endfor %}
@@ -80,7 +80,7 @@
                     </table>
                 </form>
                 <script>
-                    // ile paragonów jest zaznaczonych na liście
+                    // how many receipts are selected in the list
                     function ileZaznaczonych(){
                         var ile = 0;
                         var boxy = document.getElementById('lista_form').querySelectorAll('input[name="wybrane"]');
@@ -92,7 +92,7 @@
                         return ile;
                     }
 
-                    // przycisk "Usuń paragony" działa tylko jak coś jest zaznaczone
+                    // the "Usuń paragony" button works only when something is selected
                     function guzikKosza(){
                         var ile = ileZaznaczonych();
                         if(ile == 0){
@@ -105,7 +105,7 @@
                         }
                     }
 
-                    // zaznacza wszystkie paragony w tabeli albo w jednym miesiącu
+                    // selects all receipts in the table or in one month
                     function zaznaczWszystko(box, gdzie){
                         var boxy = document.getElementById(gdzie).querySelectorAll('input[name="wybrane"]');
                         for(let i=0;i<boxy.length;i++){

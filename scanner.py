@@ -67,7 +67,7 @@ LOOP_IDLE_DELAY = 0.05           # IR polling interval while idle [s]
 
 # --- Camera parameters ---
 IMAGE_SIZE = (2304, 1296)
-LENS_POSITION = 1.0 / 0.06       # Manual focus [dioptres], approx. 16.7 for 6 cm; tune using FocusTest.py results
+LENS_POSITION = 1.0 / 0.06       # Manual focus [dioptres], approx. 16.7 for 6 cm (TO CALIBRATE with test photos)
 JPEG_QUALITY = 95                # JPEG save quality [%]
 EXPOSURE_TIME_US = 10000         # Fixed exposure time [µs]; 4000 µs gave too dark photos (TO CALIBRATE)
 ANALOGUE_GAIN = 2.0              # Fixed analogue sensor gain (TO CALIBRATE)

@@ -71,7 +71,7 @@
                             </tfoot>
                         </table>
 
-                        <!--wzór nowego wiersza, __ID__ podmienia dodajWiersz()-->
+                        <!--template of a new row, dodajWiersz() replaces __ID__-->
                         <template id="nowy_wiersz">
                             <tr>
                                 <td><input type="hidden" name="row" value="__ID__"><input type="hidden" name="lp-__ID__" value="">+</td>
@@ -122,8 +122,8 @@
                 <script>
                     var nowe_id = 0;
 
-                    // dokleja pusty wiersz na końcu tabeli
-                    // pozycje bez wartości (wyblakły druk) można zapisać, ale tylko po potwierdzeniu
+                    // appends an empty row at the end of the table
+                    // items without a value (faded print) can be saved, but only after confirmation
                     function sprawdzPuste(){
                         var puste = [];
                         var wiersze = document.getElementById('pozycje_body').rows;
@@ -137,10 +137,10 @@
                                 continue;
                             }
                             if(ilosc != "" && cena != ""){
-                                continue;   // wartość policzy się sama jako ilość × cena
+                                continue;   // the value is computed as quantity × price
                             }
                             if(nazwa == "" && ilosc == "" && cena == ""){
-                                continue;   // pusty nowy wiersz, nie zapisuje się
+                                continue;   // empty new row, not saved
                             }
                             if(nazwa == ""){
                                 nazwa = "wiersz " + (i + 1);
@@ -159,7 +159,7 @@
                         document.getElementById('pozycje_body').insertAdjacentHTML("beforeend", wiersz);
                     }
 
-                    // OCR trwa kilkadziesiąt sekund, więc blokuję przycisk żeby nie klikać drugi raz
+                    // OCR takes tens of seconds, so the button is disabled to prevent a second click
                     function odczytajPonownie(){
                         if(confirm("Czy na pewno chcesz dokonać tej czynności?\n\nPonowny odczyt (OCR) oczyszczonego zdjęcia nadpisze wartości paragonu: wszystkie ręczne poprawki i kategorie zostaną utracone.") == false){
                             return false;
