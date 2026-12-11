@@ -9,33 +9,78 @@
                         <thead>
                             <tr>
                                 <th>Miesiąc</th><th class="num">Paragony</th><th class="num">Suma</th><th class="pasek_kol"></th>
-                                {% for c in month_categories %}<th class="num kategoria">{{ c }}</th>{% endfor %}
                             </tr>
                         </thead>
                         <tbody>
                             {% for m in months %}
-                            <tr>
-                                <td><a href="#m_{{ m.month }}">{{ m.label }}</a></td>
-                                <td class="num">{{ m.receipts | length }}</td>
+                            <tr id="wiersz_{{ m.month }}" onclick="pokazKategorie('{{ m.month }}')">
+                                <td>{{ m.label }}</td>
+                                <!--the receipt count links to the month in the list-->
+                                <td class="num"><a href="#m_{{ m.month }}" title="Pokaż paragony z tego miesiąca" onclick="event.stopPropagation()">{{ m.receipts | length }}</a></td>
                                 <td class="num"><b>{{ m.total | pln }}</b></td>
                                 <td class="pasek_kol"><span class="pasek" style="width: {{ (100 * m.total / max_month) | round(1) if max_month else 0 }}%"></span></td>
-                                {% for c in month_categories %}<td class="num kategoria">{{ (m.categories[c] | pln) if c in m.categories else "" }}</td>{% endfor %}
                             </tr>
                             {% endfor %}
                         </tbody>
                         <tfoot>
-                            <tr>
+                            <tr id="wiersz_razem" class="wybrany" onclick="pokazKategorie('razem')">
                                 <td>Razem</td><td class="num">{{ receipts | length }}</td><td class="num">{{ grand_total | pln }}</td><td></td>
-                                {% for c in month_categories %}<td class="num kategoria">{{ category_sums[c] | pln }}</td>{% endfor %}
                             </tr>
                         </tfoot>
                     </table>
                 </div>
-                <a class="podpowiedz">Sumy miesięcy liczone są z sum paragonów, a kolumny kategorii z pozycji (rabaty w kategorii pozycji, której dotyczą).
-                    Kategorie przypisuje się na stronie paragonu.</a>
+                <a class="podpowiedz">Kliknij miesiąc albo „Razem”, aby zobaczyć jego wydatki według kategorii.</a>
+
+                <!--categories: one coloured bar and a table, for each month and for the total-->
+                {% for id, label, rows in breakdowns %}
+                <div class="kategorie" id="kategorie_{{ id }}" {% if id != "razem" %}style="display: none"{% endif %}>
+                    <h3>Kategorie: {{ label }}</h3>
+                    {% if rows %}
+                    <div class="pasek_kategorii">
+                        {% for c in rows %}{% if c.percent > 0 %}<span style="width: {{ c.percent | round(2) }}%; background-color: {{ c.color }}" title="{{ c.name }}: {{ c.total | pln }} ({{ c.percent | round(1) }}%)"></span>{% endif %}{% endfor %}
+                    </div>
+                    <table class="tabela_kategorii">
+                        <thead>
+                            <tr><th>Kategoria</th><th class="num">Wartość</th><th class="num">Udział</th></tr>
+                        </thead>
+                        <tbody>
+                            {% for c in rows %}
+                            <tr>
+                                <td><span class="kolor" style="background-color: {{ c.color }}"></span>{{ c.name }}</td>
+                                <td class="num">{{ c.total | pln }}</td>
+                                <td class="num">{{ "%.1f" | format(c.percent) | replace(".", ",") }}%</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                        <tfoot>
+                            <tr><td>Razem</td><td class="num">{{ rows | sum(attribute="total") | pln }}</td><td class="num">100%</td></tr>
+                        </tfoot>
+                    </table>
+                    {% else %}
+                    <a>Brak pozycji w tym okresie.</a>
+                    {% endif %}
+                </div>
+                {% endfor %}
+                <a class="podpowiedz">Sumy miesięcy liczone są z sum paragonów, a kategorie z pozycji (rabaty w kategorii pozycji, której dotyczą),
+                    więc suma kategorii może się trochę różnić od sumy paragonów. Kategorie przypisuje się na stronie paragonu.</a>
+                <script>
+                    // shows the categories of the selected month (or "razem") and highlights its row
+                    function pokazKategorie(id){
+                        var bloki = document.querySelectorAll('.kategorie');
+                        for(let i=0;i<bloki.length;i++){
+                            bloki[i].style.display = "none";
+                        }
+                        var wiersze = document.getElementById('miesiace').querySelectorAll('tr.wybrany');
+                        for(let i=0;i<wiersze.length;i++){
+                            wiersze[i].className = "";
+                        }
+                        document.getElementById('kategorie_' + id).style.display = "block";
+                        document.getElementById('wiersz_' + id).className = "wybrany";
+                    }
+                </script>
                 <br><br>
 
-                <!--formularz do wrzucania zaznaczonych paragonów do kosza-->
+                <!--form that moves the selected receipts to the bin-->
                 <form method="post" action="{{ url_for('trash_selected') }}" id="lista_form" onsubmit="return usunParagony()">
                     <div class="tytul">
                         <h2>Paragony</h2>
@@ -68,7 +113,7 @@
                                     {% if r.readability != "czytelny" %}<a class="znaczek wyblakly" title="Wyblakły druk (test OCR liczy go osobno)">{{ "lekko wyblakły" if r.readability == "lekko_wyblakly" else "wyblakły" }}</a>{% endif %}
                                     {% if r.reference %}<a class="znaczek wzorzec" title="Sprawdzony ręcznie, wzorzec do testu OCR (test_ocr.py)">sprawdzony</a>{% endif %}
                                 </td>
-                                <!--stopPropagation żeby kliknięcie w checkbox nie otwierało paragonu-->
+                                <!--stopPropagation so that clicking the checkbox does not open the receipt-->
                                 <td class="srodek" onclick="event.stopPropagation()"><input type="checkbox" name="wybrane" value="{{ r.session }}" onchange="guzikKosza()"></td>
                             </tr>
                             {% endfor %}
@@ -80,7 +125,7 @@
                     </table>
                 </form>
                 <script>
-                    // ile paragonów jest zaznaczonych na liście
+                    // how many receipts are selected in the list
                     function ileZaznaczonych(){
                         var ile = 0;
                         var boxy = document.getElementById('lista_form').querySelectorAll('input[name="wybrane"]');
@@ -92,7 +137,7 @@
                         return ile;
                     }
 
-                    // przycisk "Usuń paragony" działa tylko jak coś jest zaznaczone
+                    // the "Usuń paragony" button works only when something is selected
                     function guzikKosza(){
                         var ile = ileZaznaczonych();
                         if(ile == 0){
@@ -105,7 +150,7 @@
                         }
                     }
 
-                    // zaznacza wszystkie paragony w tabeli albo w jednym miesiącu
+                    // selects all receipts in the table or in one month
                     function zaznaczWszystko(box, gdzie){
                         var boxy = document.getElementById(gdzie).querySelectorAll('input[name="wybrane"]');
                         for(let i=0;i<boxy.length;i++){

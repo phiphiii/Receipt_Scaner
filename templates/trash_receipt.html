@@ -42,6 +42,7 @@
                         <tfoot>
                             <tr><td colspan="5">Suma pozycji</td><td class="num">{{ items_sum | pln }}</td><td colspan="3"></td></tr>
                             {% if printed is not none %}<tr><td colspan="5">Suma z paragonu</td><td class="num">{{ printed | pln }}</td><td colspan="3"></td></tr>{% endif %}
+                            {% if deposit is not none %}<tr class="kaucja"><td colspan="5">Kaucja (niewliczana do sumy)</td><td class="num">{{ deposit | pln }}</td><td colspan="3"></td></tr>{% endif %}
                         </tfoot>
                     </table>
                     {% if category_totals %}

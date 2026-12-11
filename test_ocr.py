@@ -171,6 +171,9 @@ def pair_lines(ref: list[dict[str, str]], ocr: list[dict[str, str]]) -> list[tup
 
 
 def compare(result: Result, ref_items: list[dict], ref_summary: dict, items: list[dict], summary: dict) -> None:
+    if not any(it.get("typ") == "kaucja" for it in ref_items):
+        # Reference saved before deposits were read (or a receipt without one): deposit lines are not compared
+        items = [it for it in items if it.get("typ") != "kaucja"]
     # Header: only fields filled in the reference are checked
     for key in ("sklep", "data", "godzina"):
         expected = ref_summary.get(key, "").strip()
@@ -187,7 +190,7 @@ def compare(result: Result, ref_items: list[dict], ref_summary: dict, items: lis
         if got_total != expected_total:
             result.errors.append(f"suma z paragonu: jest {summary.get('suma_wydrukowana') or '—'}, "
                                  f"powinno być {ref_summary.get('suma_wydrukowana')}")
-        lines_total = sum((amount(it.get("wartosc")) or Decimal(0) for it in items), Decimal(0))
+        lines_total = sum((amount(it.get("wartosc")) or Decimal(0) for it in items if it.get("typ") != "kaucja"), Decimal(0))
         result.sum_ok = lines_total == expected_total
 
     # Lines

@@ -14,7 +14,7 @@
                     <form method="post" action="{{ url_for('scan_cancel') }}" id="przerwij_form" onsubmit="return przerwij()" {% if not status.running %}style="display: none;"{% endif %}>
                         <button type="submit" class="usun">Przerwij skanowanie</button>
                     </form>
-                    <!--start skanowania jest tylko tutaj (zakładka Skanowanie w navbarze)-->
+                    <!--scanning is started only here (Skanowanie tab in the navbar)-->
                     <form method="post" action="{{ url_for('scan_start') }}" id="start_form" {% if status.running %}style="display: none;"{% endif %}>
                         {% if other_scanner %}
                         <button type="button" disabled title="scanner.py działa poza stroną (np. uruchomiony ręcznie)">Skaner zajęty</button>
@@ -25,11 +25,11 @@
                 </div>
 
                 <script>
-                    // true jak na tej stronie było widać trwające skanowanie
-                    // (bez tego wejście w zakładkę po starym skanie od razu przerzucało do paragonu)
+                    // true when a running scan was visible on this page
+                    // (without it, opening the tab after an old scan jumped straight to the receipt)
                     var skan_na_oczach = false;
 
-                    // pyta serwer co robi skaner (co sekundę dopóki skanuje)
+                    // asks the server what the scanner is doing (every second while it scans)
                     function sprawdzSkaner(){
                         var xhttp = new XMLHttpRequest();
                         xhttp.onreadystatechange = function(){
@@ -40,13 +40,13 @@
                                 setTimeout(sprawdzSkaner, 2000);
                             }
                         };
-                        // ?t= żeby przeglądarka nie brała starej odpowiedzi z cache
+                        // ?t= so that the browser does not use an old cached response
                         xhttp.open("GET", "{{ url_for('scan_status_json') }}?t=" + Date.now(), true);
                         xhttp.send();
                     }
 
                     function pokazStan(s){
-                        // etap i log przez textContent, bo w logu mogą być znaki < >
+                        // stage and log via textContent, because the log can contain < > characters
                         document.getElementById('etap').textContent = s.stage || "Skaner nie był uruchamiany ze strony.";
                         if(s.started){
                             document.getElementById('czas').innerHTML = "Czas: " + s.elapsed + " s";
@@ -100,7 +100,7 @@
                         document.getElementById('wynik').innerHTML = tekst;
                         document.getElementById('wynik').style.display = "block";
 
-                        // po udanym skanie sam przechodzi do nowego paragonu
+                        // after a successful scan, go to the new receipt
                         if(s.result == "ok" && adres != "" && skan_na_oczach == true){
                             setTimeout(function(){ location.href = adres; }, 1500);
                         }
