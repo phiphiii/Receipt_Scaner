@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}Kosz{% endblock %}
+{% block content %}
+                <a href="{{ url_for('index') }}">← lista paragonów</a>
+                <br><br>
+                <div class="tytul">
+                    <h1>Kosz</h1>
+                    {% if receipts %}
+                    <form method="post" action="{{ url_for('trash_delete_all') }}" onsubmit="return usunWszystkie()">
+                        <input type="hidden" name="potwierdz" value="wszystkie">
+                        <button type="submit" class="usun">Usuń wszystkie</button>
+                    </form>
+                    <form method="post" action="{{ url_for('trash_restore_all') }}" onsubmit="return przywrocWszystkie()">
+                        <button type="submit" class="cyan">Przywróć wszystkie</button>
+                    </form>
+                    {% endif %}
+                </div>
+                {% if message %}<p class="komunikat {{ message[0] }}">{{ message[1] }}</p>{% endif %}
+                {% if receipts %}
+                <p class="podpowiedz">Paragony w koszu nie są wliczane do zestawień. Kliknij paragon, aby go obejrzeć, przywrócić albo usunąć na stałe.</p>
+                <table id="lista_kosza">
+                    <thead><tr><th>Data</th><th>Sklep</th><th class="num">Pozycje</th><th class="num">Suma</th></tr></thead>
+                    <tbody>
+                        {% for r in receipts %}
+                        <tr onclick="location.href='{{ url_for('trash_receipt', session=r.session) }}'">
+                            <td><a href="{{ url_for('trash_receipt', session=r.session) }}">{{ r.date }}</a> <a class="szary">{{ r.time }}</a></td>
+                            <td>{{ r.shop or "—" }}</td>
+                            <td class="num">{{ r.items if r.has_ocr else "—" }}</td>
+                            <td class="num">{{ r.total | pln }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                    <tfoot><tr><td colspan="3">Razem ({{ receipts | length }})</td><td class="num">{{ total | pln }}</td></tr></tfoot>
+                </table>
+                <script>
+                    function przywrocWszystkie(){
+                        return confirm("Czy na pewno chcesz przywrócić wszystkie paragony z kosza ({{ receipts | length }})?");
+                    }
+
+                    function usunWszystkie(){
+                        return confirm("Czy na pewno chcesz usunąć na stałe wszystkie paragony z kosza ({{ receipts | length }})?\n\nZdjęcia i wartości paragonów zostaną skasowane z Raspberry Pi bez możliwości odzyskania.");
+                    }
+                </script>
+                {% else %}
+                <a>Kosz jest pusty.</a>
+                {% endif %}
+{% endblock %}

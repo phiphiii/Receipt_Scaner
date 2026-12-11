@@ -1,0 +1,20 @@
+# Python dependencies of scanner.py, preprocess.py, stitch.py, ocr.py and webapp.py.
+#
+# On the Raspberry Pi install them from apt (recommended, matches the system libcamera):
+#   sudo apt install python3-opencv python3-numpy python3-pil python3-picamera2 python3-rpi.gpio python3-flask
+#
+# or in a virtual environment that can still see picamera2 and RPi.GPIO from apt:
+#   python3 -m venv --system-site-packages ~/receipt_scanner/venv
+#   source ~/receipt_scanner/venv/bin/activate
+#   pip install -r requirements.txt
+#
+# picamera2 and RPi.GPIO are NOT listed here: install them only from apt
+# (the pip versions do not match the system libcamera / GPIO drivers).
+opencv-python-headless
+numpy
+Pillow
+flask                    # webapp.py (receipt web page)
+
+# ocr.py also needs the Tesseract OCR program with the Polish model (not a pip package):
+#   Raspberry Pi OS: sudo apt install tesseract-ocr tesseract-ocr-pol
+#   macOS:           brew install tesseract tesseract-lang

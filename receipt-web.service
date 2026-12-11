@@ -1,0 +1,22 @@
+# systemd unit of the receipt web page (webapp.py), started on boot.
+# Install with ./install_web_service.sh: it replaces __USER__ and __DIR__ with the
+# current user and the RPI_Code folder and copies the file to /etc/systemd/system/.
+[Unit]
+Description=Skaner paragonow - strona z paragonami (webapp.py)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=__USER__
+WorkingDirectory=__DIR__
+Environment=PYTHONUNBUFFERED=1
+# Optional overrides (defaults: ~/receipt_scanner/captures, port 8000):
+# Environment=RECEIPTS_DIR=/home/__USER__/receipt_scanner/captures
+# Environment=RECEIPTS_PORT=8000
+ExecStart=/usr/bin/python3 __DIR__/webapp.py
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

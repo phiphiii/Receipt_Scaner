@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% block title %}Kosz: paragon {{ info.date }}{% endblock %}
+{% block content %}
+                <a href="{{ url_for('trash') }}">← kosz</a>
+                <br><br>
+                <h1>{{ info.shop or "Paragon" }} <a class="szary">{{ info.date }} {{ info.time }}</a></h1>
+                {% if message %}<p class="komunikat {{ message[0] }}">{{ message[1] }}</p>{% endif %}
+                <p id="tylko_odczyt">Ten paragon jest w koszu: można go tylko obejrzeć. Aby go edytować, najpierw go przywróć.</p>
+
+                <div id="left_side">
+                    <div class="zdjecie">
+                        <a class="podpis">Zdjęcie paragonu</a>
+                        {% if has_photo %}
+                        <a href="{{ url_for('trash_image', session=info.session, kind='photo', pelny=1) }}" target="_blank">
+                            <img src="{{ url_for('trash_image', session=info.session, kind='photo') }}" alt="Zdjęcie paragonu" loading="lazy"></a>
+                        {% else %}<a class="szary">Brak zdjęcia.</a>{% endif %}
+                    </div>
+                    <div class="zdjecie">
+                        <a class="podpis">Oczyszczone zdjęcie</a>
+                        {% if has_clean %}
+                        <a href="{{ url_for('trash_image', session=info.session, kind='clean', pelny=1) }}" target="_blank">
+                            <img src="{{ url_for('trash_image', session=info.session, kind='clean') }}" alt="Oczyszczone zdjęcie paragonu" loading="lazy"></a>
+                        {% else %}<a class="szary">Brak oczyszczonego zdjęcia.</a>{% endif %}
+                    </div>
+                </div>
+
+                <div id="right_side">
+                    {% if items %}
+                    <table id="pozycje_kosz">
+                        <thead>
+                            <tr><th>Lp.</th><th>Typ</th><th>Nazwa</th><th class="num">Ilość</th><th class="num">Cena</th><th class="num">Wartość</th><th>PTU</th><th>Dot.</th><th>Kategoria</th></tr>
+                        </thead>
+                        <tbody>
+                            {% for it in items %}
+                            <tr>
+                                <td>{{ it.lp }}</td><td>{{ it.typ }}</td><td>{{ it.nazwa }}</td><td class="num">{{ it.ilosc }}</td>
+                                <td class="num">{{ it.cena_jedn }}</td><td class="num">{{ it.wartosc }}</td><td>{{ it.ptu }}</td>
+                                <td>{{ it.dotyczy_lp }}</td><td>{{ it.kategoria or "—" }}</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                        <tfoot>
+                            <tr><td colspan="5">Suma pozycji</td><td class="num">{{ items_sum | pln }}</td><td colspan="3"></td></tr>
+                            {% if printed is not none %}<tr><td colspan="5">Suma z paragonu</td><td class="num">{{ printed | pln }}</td><td colspan="3"></td></tr>{% endif %}
+                        </tfoot>
+                    </table>
+                    {% if category_totals %}
+                    <h2>Wydatki według kategorii</h2>
+                    <table id="kategorie">
+                        {% for name, value in category_totals %}<tr><td>{{ name }}</td><td class="num">{{ value | pln }}</td></tr>{% endfor %}
+                    </table>
+                    {% endif %}
+                    {% else %}
+                    <a class="szary">Brak odczytanych pozycji (OCR nie został wykonany).</a>
+                    {% endif %}
+
+                    <div id="guziki_dol">
+                        <form method="post" action="{{ url_for('trash_restore', session=info.session) }}">
+                            <button type="submit" class="cyan">Przywróć paragon</button>
+                        </form>
+                        <form method="post" action="{{ url_for('trash_delete', session=info.session) }}" onsubmit="return usunNaStale()">
+                            <input type="hidden" name="potwierdz" value="{{ info.session }}">
+                            <button type="submit" class="usun">Usuń na stałe</button>
+                        </form>
+                    </div>
+                </div>
+
+                <script>
+                    function usunNaStale(){
+                        return confirm("Czy na pewno chcesz usunąć ten paragon na stałe?\n\nZdjęcia i wartości paragonu zostaną skasowane z Raspberry Pi bez możliwości odzyskania.");
+                    }
+                </script>
+{% endblock %}

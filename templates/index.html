@@ -1,0 +1,129 @@
+{% extends "base.html" %}
+{% block content %}
+                <h1>Paragony</h1>
+                {% if message %}<p class="komunikat {{ message[0] }}">{{ message[1] }}</p>{% endif %}
+                {% if receipts %}
+                <h2>Wydatki według miesięcy i kategorii</h2>
+                <div class="przewijane">
+                    <table id="miesiace">
+                        <thead>
+                            <tr>
+                                <th>Miesiąc</th><th class="num">Paragony</th><th class="num">Suma</th><th class="pasek_kol"></th>
+                                {% for c in month_categories %}<th class="num kategoria">{{ c }}</th>{% endfor %}
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for m in months %}
+                            <tr>
+                                <td><a href="#m_{{ m.month }}">{{ m.label }}</a></td>
+                                <td class="num">{{ m.receipts | length }}</td>
+                                <td class="num"><b>{{ m.total | pln }}</b></td>
+                                <td class="pasek_kol"><span class="pasek" style="width: {{ (100 * m.total / max_month) | round(1) if max_month else 0 }}%"></span></td>
+                                {% for c in month_categories %}<td class="num kategoria">{{ (m.categories[c] | pln) if c in m.categories else "" }}</td>{% endfor %}
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                        <tfoot>
+                            <tr>
+                                <td>Razem</td><td class="num">{{ receipts | length }}</td><td class="num">{{ grand_total | pln }}</td><td></td>
+                                {% for c in month_categories %}<td class="num kategoria">{{ category_sums[c] | pln }}</td>{% endfor %}
+                            </tr>
+                        </tfoot>
+                    </table>
+                </div>
+                <a class="podpowiedz">Sumy miesięcy liczone są z sum paragonów, a kolumny kategorii z pozycji (rabaty w kategorii pozycji, której dotyczą).
+                    Kategorie przypisuje się na stronie paragonu.</a>
+                <br><br>
+
+                <!--formularz do wrzucania zaznaczonych paragonów do kosza-->
+                <form method="post" action="{{ url_for('trash_selected') }}" id="lista_form" onsubmit="return usunParagony()">
+                    <div class="tytul">
+                        <h2>Paragony</h2>
+                        <button type="submit" class="usun" id="usun_paragony" disabled>Usuń paragony</button>
+                    </div>
+                    <table id="lista">
+                        <thead>
+                            <tr>
+                                <th>Data</th><th>Sklep</th><th class="num">Pozycje</th><th class="num">Suma</th><th></th>
+                                <th class="srodek"><input type="checkbox" title="Zaznacz wszystkie" onclick="zaznaczWszystko(this, 'lista_form')"></th>
+                            </tr>
+                        </thead>
+                        {% for m in months %}
+                        <tbody id="m_{{ m.month }}">
+                            <tr class="miesiac">
+                                <td colspan="3">{{ m.label }} <a class="szary">({{ m.receipts | length }})</a></td>
+                                <td class="num">{{ m.total | pln }}</td><td></td>
+                                <td class="srodek"><input type="checkbox" title="Zaznacz cały miesiąc" onclick="zaznaczWszystko(this, 'm_{{ m.month }}')"></td>
+                            </tr>
+                            {% for r in m.receipts %}
+                            <tr onclick="location.href='{{ url_for('receipt', session=r.session) }}'">
+                                <td><a href="{{ url_for('receipt', session=r.session) }}">{{ r.date }}</a> <a class="szary">{{ r.time }}</a></td>
+                                <td>{{ r.shop or "—" }}</td>
+                                <td class="num">{{ r.items if r.has_ocr else "—" }}</td>
+                                <td class="num">{{ r.total | pln }}</td>
+                                <td>
+                                    {% if not r.has_ocr %}<a class="znaczek uwaga" title="Brak pliku ocr/receipt.csv">brak OCR</a>
+                                    {% elif r.sums_ok == "nie" %}<a class="znaczek uwaga" title="Suma pozycji różni się od sumy na paragonie">do sprawdzenia</a>
+                                    {% elif r.edited %}<a class="znaczek" title="Poprawiony ręcznie">poprawiony</a>{% endif %}
+                                    {% if r.readability != "czytelny" %}<a class="znaczek wyblakly" title="Wyblakły druk (test OCR liczy go osobno)">{{ "lekko wyblakły" if r.readability == "lekko_wyblakly" else "wyblakły" }}</a>{% endif %}
+                                    {% if r.reference %}<a class="znaczek wzorzec" title="Sprawdzony ręcznie, wzorzec do testu OCR (test_ocr.py)">sprawdzony</a>{% endif %}
+                                </td>
+                                <!--stopPropagation żeby kliknięcie w checkbox nie otwierało paragonu-->
+                                <td class="srodek" onclick="event.stopPropagation()"><input type="checkbox" name="wybrane" value="{{ r.session }}" onchange="guzikKosza()"></td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                        {% endfor %}
+                        <tfoot>
+                            <tr><td colspan="3">Razem ({{ receipts | length }})</td><td class="num">{{ grand_total | pln }}</td><td></td><td></td></tr>
+                        </tfoot>
+                    </table>
+                </form>
+                <script>
+                    // ile paragonów jest zaznaczonych na liście
+                    function ileZaznaczonych(){
+                        var ile = 0;
+                        var boxy = document.getElementById('lista_form').querySelectorAll('input[name="wybrane"]');
+                        for(let i=0;i<boxy.length;i++){
+                            if(boxy[i].checked == true){
+                                ile = ile + 1;
+                            }
+                        }
+                        return ile;
+                    }
+
+                    // przycisk "Usuń paragony" działa tylko jak coś jest zaznaczone
+                    function guzikKosza(){
+                        var ile = ileZaznaczonych();
+                        if(ile == 0){
+                            document.getElementById('usun_paragony').disabled = true;
+                            document.getElementById('usun_paragony').innerHTML = "Usuń paragony";
+                        }
+                        if(ile > 0){
+                            document.getElementById('usun_paragony').disabled = false;
+                            document.getElementById('usun_paragony').innerHTML = "Usuń paragony (" + ile + ")";
+                        }
+                    }
+
+                    // zaznacza wszystkie paragony w tabeli albo w jednym miesiącu
+                    function zaznaczWszystko(box, gdzie){
+                        var boxy = document.getElementById(gdzie).querySelectorAll('input[name="wybrane"]');
+                        for(let i=0;i<boxy.length;i++){
+                            boxy[i].checked = box.checked;
+                        }
+                        guzikKosza();
+                    }
+
+                    function usunParagony(){
+                        var ile = ileZaznaczonych();
+                        if(ile == 0){
+                            alert("Nie zaznaczono żadnego paragonu!");
+                            return false;
+                        }
+                        return confirm("Czy na pewno chcesz usunąć zaznaczone paragony (" + ile + ")?\n\nZostaną przeniesione do kosza, skąd można je przywrócić.");
+                    }
+                </script>
+                {% else %}
+                <a>Brak zeskanowanych paragonów w folderze <code>{{ base_dir }}</code>.</a>
+                {% endif %}
+{% endblock %}

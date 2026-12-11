@@ -1,0 +1,176 @@
+{% extends "base.html" %}
+{% block title %}Paragon {{ info.date }}{% endblock %}
+{% block content %}
+                <a href="{{ url_for('index') }}">← lista paragonów</a>
+                <br><br>
+                <h1>{{ info.shop or "Paragon" }} <a class="szary">{{ info.date }} {{ info.time }}</a></h1>
+
+                {% if message %}<p class="komunikat {{ message[0] }}">{{ message[1] }}</p>{% endif %}
+                {% for e in errors %}<p class="komunikat err">{{ e }}</p>{% endfor %}
+
+                <div id="left_side">
+                    <div class="zdjecie">
+                        <a class="podpis">Zdjęcie paragonu</a>
+                        {% if has_photo %}
+                        <a href="{{ url_for('image', session=info.session, kind='photo', pelny=1) }}" target="_blank">
+                            <img src="{{ url_for('image', session=info.session, kind='photo') }}" alt="Zdjęcie paragonu" loading="lazy"></a>
+                        {% else %}<a class="szary">Brak zdjęcia.</a>{% endif %}
+                    </div>
+                    <div class="zdjecie">
+                        <a class="podpis">Oczyszczone zdjęcie</a>
+                        {% if has_clean %}
+                        <a href="{{ url_for('image', session=info.session, kind='clean', pelny=1) }}" target="_blank">
+                            <img src="{{ url_for('image', session=info.session, kind='clean') }}" alt="Oczyszczone zdjęcie paragonu" loading="lazy"></a>
+                        {% else %}<a class="szary">Brak oczyszczonego zdjęcia (sklejanie nie zostało wykonane).</a>{% endif %}
+                    </div>
+                    {% if timings %}<p id="czasy">Czasy: {{ timings }}</p>{% endif %}
+                </div>
+
+                <div id="right_side">
+                    <form method="post" action="{{ url_for('receipt', session=info.session) }}" onsubmit="return sprawdzPuste()">
+                        <div id="pola">
+                            {% for key in editable_fields %}
+                            <label for="pole_{{ key }}">{{ {"sklep": "Sklep", "data": "Data", "godzina": "Godzina", "suma_wydrukowana": "Suma z paragonu"}[key] }}
+                                <input id="pole_{{ key }}" name="pole-{{ key }}" value="{{ summary.get(key, '') }}"></label>
+                            {% endfor %}
+                        </div>
+
+                        <table id="pozycje">
+                            <thead>
+                                <tr>
+                                    <th>Lp.</th><th>Typ</th><th>Nazwa</th><th>Ilość</th><th>Cena</th><th>Wartość</th><th>PTU</th>
+                                    <th title="Numer pozycji, której dotyczy rabat">Dot.</th><th>Kategoria</th>
+                                    <th title="Zaznacz, aby usunąć wiersz przy zapisie">Usunąć</th>
+                                </tr>
+                            </thead>
+                            <tbody id="pozycje_body">
+                                {% for it in items %}
+                                {% set id = loop.index %}
+                                <tr class="{{ 'niska' if it._low }} {{ 'rabat' if it.typ == 'rabat' }}" title="{{ ('Zgodność odczytów: ' ~ it.zgodnosc_odczytow) if it.zgodnosc_odczytow }}{{ ('. ' ~ it.uwagi) if it.uwagi }}">
+                                    <td><input type="hidden" name="row" value="{{ id }}"><input type="hidden" name="lp-{{ id }}" value="{{ it.lp }}">{{ it.lp }}</td>
+                                    <td><select name="typ-{{ id }}" class="typ">{% for k in kinds %}<option {{ 'selected' if k == it.typ }}>{{ k }}</option>{% endfor %}</select></td>
+                                    <td><input name="nazwa-{{ id }}" value="{{ it.nazwa }}" class="nazwa"></td>
+                                    <td><input name="ilosc-{{ id }}" value="{{ it.ilosc }}" class="liczba" inputmode="decimal"></td>
+                                    <td><input name="cena_jedn-{{ id }}" value="{{ it.cena_jedn }}" class="liczba" inputmode="decimal"></td>
+                                    <td><input name="wartosc-{{ id }}" value="{{ it.wartosc }}" class="liczba" inputmode="decimal"></td>
+                                    <td><input name="ptu-{{ id }}" value="{{ it.ptu }}" class="litera" maxlength="1"></td>
+                                    <td><input name="dotyczy_lp-{{ id }}" value="{{ it.dotyczy_lp }}" class="litera" inputmode="numeric"></td>
+                                    <td><select name="kategoria-{{ id }}" class="kat"><option value="">—</option>{% for c in categories %}<option {{ 'selected' if c == it.kategoria }}>{{ c }}</option>{% endfor %}</select></td>
+                                    <td class="srodek"><input type="checkbox" name="usun-{{ id }}" value="1" title="Usuń wiersz"></td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                            <tfoot>
+                                <tr><td colspan="5">Suma pozycji</td><td class="num">{{ items_sum | pln }}</td><td colspan="4"></td></tr>
+                                {% if printed is not none %}
+                                <tr class="{{ 'zgodna' if printed == items_sum else 'rozna' }}">
+                                    <td colspan="5">Suma z paragonu</td><td class="num">{{ printed | pln }}</td>
+                                    <td colspan="4">{{ "zgodna" if printed == items_sum else "różnica " ~ ((items_sum - printed) | pln) }}</td>
+                                </tr>
+                                {% endif %}
+                            </tfoot>
+                        </table>
+
+                        <!--wzór nowego wiersza, __ID__ podmienia dodajWiersz()-->
+                        <template id="nowy_wiersz">
+                            <tr>
+                                <td><input type="hidden" name="row" value="__ID__"><input type="hidden" name="lp-__ID__" value="">+</td>
+                                <td><select name="typ-__ID__" class="typ">{% for k in kinds %}<option>{{ k }}</option>{% endfor %}</select></td>
+                                <td><input name="nazwa-__ID__" class="nazwa"></td>
+                                <td><input name="ilosc-__ID__" value="1" class="liczba" inputmode="decimal"></td>
+                                <td><input name="cena_jedn-__ID__" class="liczba" inputmode="decimal"></td>
+                                <td><input name="wartosc-__ID__" class="liczba" inputmode="decimal" placeholder="auto"></td>
+                                <td><input name="ptu-__ID__" class="litera" maxlength="1"></td>
+                                <td><input name="dotyczy_lp-__ID__" class="litera" inputmode="numeric"></td>
+                                <td><select name="kategoria-__ID__" class="kat"><option value="">—</option>{% for c in categories %}<option>{{ c }}</option>{% endfor %}</select></td>
+                                <td class="srodek"><input type="checkbox" name="usun-__ID__" value="1"></td>
+                            </tr>
+                        </template>
+
+                        <p class="podpowiedz">Wiersze podświetlone na żółto mają niską zgodność odczytów OCR i warto je sprawdzić.
+                            Pustą wartość obliczy się jako ilość × cena. Rabaty zapisywane są jako kwoty ujemne
+                            i bez wybranej kategorii liczą się do kategorii pozycji, której dotyczą.</p>
+                        <label id="sprawdzony" for="wzorzec" title="Wartości zgadzają się z paragonem papierowym: zapisuje kopię jako wzorzec do testu OCR (test_ocr.py)">
+                            <input type="checkbox" id="wzorzec" name="wzorzec" value="1" {{ 'checked' if info.reference }}> Paragon sprawdzony (wzorzec do testu OCR)</label>
+                        <label id="czytelnosc_label" for="czytelnosc" title="Jak dobrze widać druk na papierowym paragonie (test OCR liczy wyblakłe osobno)">Druk:
+                            <select id="czytelnosc" name="czytelnosc">{% for key, label in readability.items() %}<option value="{{ key }}" {{ 'selected' if key == readability_selected }}>{{ label }}</option>{% endfor %}</select></label>
+                        <div id="guziki_zapisu">
+                            <button type="button" onclick="dodajWiersz()">Dodaj wiersz</button>
+                            <button type="submit" class="cyan">Zapisz</button>
+                        </div>
+                    </form>
+
+                    {% if category_totals %}
+                    <h2>Wydatki według kategorii</h2>
+                    <table id="kategorie">
+                        {% for name, value in category_totals %}<tr><td>{{ name }}</td><td class="num">{{ value | pln }}</td></tr>{% endfor %}
+                    </table>
+                    {% endif %}
+
+                    <div id="guziki_dol">
+                        <form method="post" action="{{ url_for('rescan_receipt', session=info.session) }}" onsubmit="return odczytajPonownie()">
+                            <input type="hidden" name="potwierdz" value="{{ info.session }}">
+                            <button type="submit" class="ocr" id="guzik_ocr" {{ 'disabled title="Brak oczyszczonego zdjęcia"'|safe if not has_clean }}>Odczytaj paragon ponownie</button>
+                        </form>
+                        <form method="post" action="{{ url_for('delete_receipt', session=info.session) }}" onsubmit="return usunParagon()">
+                            <input type="hidden" name="potwierdz" value="{{ info.session }}">
+                            <button type="submit" class="usun">Usuń paragon (do kosza)</button>
+                        </form>
+                    </div>
+                </div>
+
+                <script>
+                    var nowe_id = 0;
+
+                    // dokleja pusty wiersz na końcu tabeli
+                    // pozycje bez wartości (wyblakły druk) można zapisać, ale tylko po potwierdzeniu
+                    function sprawdzPuste(){
+                        var puste = [];
+                        var wiersze = document.getElementById('pozycje_body').rows;
+                        for(let i=0;i<wiersze.length;i++){
+                            var nazwa = wiersze[i].querySelector('input[name^="nazwa-"]').value.trim();
+                            var ilosc = wiersze[i].querySelector('input[name^="ilosc-"]').value.trim();
+                            var cena = wiersze[i].querySelector('input[name^="cena_jedn-"]').value.trim();
+                            var wartosc = wiersze[i].querySelector('input[name^="wartosc-"]').value.trim();
+                            var usun = wiersze[i].querySelector('input[name^="usun-"]').checked;
+                            if(usun == true || wartosc != ""){
+                                continue;
+                            }
+                            if(ilosc != "" && cena != ""){
+                                continue;   // wartość policzy się sama jako ilość × cena
+                            }
+                            if(nazwa == "" && ilosc == "" && cena == ""){
+                                continue;   // pusty nowy wiersz, nie zapisuje się
+                            }
+                            if(nazwa == ""){
+                                nazwa = "wiersz " + (i + 1);
+                            }
+                            puste.push(nazwa);
+                        }
+                        if(puste.length == 0){
+                            return true;
+                        }
+                        return confirm("Brak wartości w pozycjach:\n- " + puste.join("\n- ") + "\n\nSuma pozycji nie będzie zgodna z paragonem. Czy na pewno chcesz zapisać?");
+                    }
+
+                    function dodajWiersz(){
+                        nowe_id = nowe_id + 1;
+                        var wiersz = document.getElementById('nowy_wiersz').innerHTML.split("__ID__").join("n" + nowe_id);
+                        document.getElementById('pozycje_body').insertAdjacentHTML("beforeend", wiersz);
+                    }
+
+                    // OCR trwa kilkadziesiąt sekund, więc blokuję przycisk żeby nie klikać drugi raz
+                    function odczytajPonownie(){
+                        if(confirm("Czy na pewno chcesz dokonać tej czynności?\n\nPonowny odczyt (OCR) oczyszczonego zdjęcia nadpisze wartości paragonu: wszystkie ręczne poprawki i kategorie zostaną utracone.") == false){
+                            return false;
+                        }
+                        document.getElementById('guzik_ocr').disabled = true;
+                        document.getElementById('guzik_ocr').innerHTML = "Trwa odczyt…";
+                        return true;
+                    }
+
+                    function usunParagon(){
+                        return confirm("Czy na pewno chcesz usunąć ten paragon?\n\nZostanie przeniesiony do kosza, skąd można go przywrócić.");
+                    }
+                </script>
+{% endblock %}

@@ -1,0 +1,540 @@
+/* Skaner paragonów - styl strony (ciemny motyw + akcent cyan) */
+
+*{
+    box-sizing: border-box;
+}
+
+body{
+    margin: 0px;
+    font-family: "Century Gothic", "URW Gothic", "Avant Garde", sans-serif;
+    font-size: 15px;
+    color: rgb(230,230,230);
+    background-color: rgb(36,36,36);
+    background-image: linear-gradient(rgb(29,29,29), rgb(19,19,19));
+    background-attachment: fixed;
+}
+
+a{
+    color: #4dd9ec;
+}
+
+h1{
+    font-size: 24px;
+    margin: 0px 0px 14px 0px;
+}
+
+h2{
+    font-size: 18px;
+    margin: 22px 0px 8px 0px;
+}
+
+/* pasek u góry */
+#banner{
+    background-color: rgb(60,60,60);
+    overflow: hidden;
+    border-bottom: 3px solid #00bcd4;
+}
+
+#logo{
+    float: left;
+    display: block;
+    padding: 14px 20px;
+    color: white;
+    font-weight: bold;
+    font-size: 18px;
+    text-decoration: none;
+}
+
+#logo:hover{
+    color: #4dd9ec;
+}
+
+.navbar{
+    float: right;
+}
+
+.navbar a{
+    float: left;
+    display: block;
+    margin: 6px 6px 6px 0px;
+    border-radius: 5px;
+    color: white;
+    padding: 10px 16px;
+    text-decoration: none;
+    font-weight: bold;
+}
+
+.navbar a:hover{
+    background-color: rgb(90,90,90);
+}
+
+.navbar a.active{
+    background-color: #00bcd4;
+    color: rgb(30,30,30);
+}
+
+/* wyśrodkowany wrapper */
+#dayglow{
+    width: 96%;
+    max-width: 1450px;
+    margin-left: auto;
+    margin-right: auto;
+    margin-top: 20px;
+    margin-bottom: 20px;
+    -webkit-box-shadow: 0px 0px 42px 17px rgba(0,0,0,0.56);
+    -moz-box-shadow: 0px 0px 42px 17px rgba(0,0,0,0.56);
+    box-shadow: 0px 0px 42px 17px rgba(0,0,0,0.56);
+    border-radius: 5px;
+}
+
+#hotrod{
+    background-color: rgb(50,50,50);
+    border-radius: 5px;
+    padding: 20px 24px 30px 24px;
+    min-height: 500px;
+    overflow: hidden;
+}
+
+.footer{
+    text-align: center;
+    padding: 14px 0px 20px 0px;
+    color: grey;
+    font-size: 13px;
+}
+
+/* nagłówek z przyciskami po prawej */
+.tytul{
+    overflow: hidden;
+    margin-bottom: 10px;
+}
+
+.tytul h1, .tytul h2{
+    float: left;
+    margin: 6px 16px 0px 0px;
+}
+
+.tytul a.link_kosz{
+    float: left;
+    margin-top: 12px;
+}
+
+.tytul form{
+    float: right;
+    margin: 0px 0px 0px 10px;
+}
+
+.tytul .guzik_link{
+    float: right;
+}
+
+.szary{
+    color: rgb(150,150,150);
+    font-weight: normal;
+}
+
+.podpowiedz{
+    font-size: 13px;
+    color: rgb(170,170,170);
+}
+
+/* komunikaty */
+.komunikat{
+    border-radius: 5px;
+    padding: 10px 14px;
+    border-left: 5px solid grey;
+    background-color: rgb(70,70,70);
+}
+
+.komunikat.ok{
+    border-left: 5px solid lawngreen;
+    background-color: rgb(40,70,40);
+}
+
+.komunikat.err{
+    border-left: 5px solid coral;
+    background-color: rgb(80,40,40);
+}
+
+#tylko_odczyt{
+    border-radius: 5px;
+    padding: 10px 14px;
+    border-left: 5px solid #00bcd4;
+    background-color: rgb(70,70,70);
+}
+
+/* tabele */
+/* separate + overflow hidden, bo przy collapse border-radius nie działa */
+table{
+    border-collapse: separate;
+    border-spacing: 0px;
+    border-radius: 5px;
+    overflow: hidden;
+    width: 100%;
+    background-color: rgb(42,42,42);
+}
+
+th, td{
+    padding: 7px 9px;
+    border-bottom: 1px solid rgb(70,70,70);
+    text-align: left;
+    vertical-align: middle;
+}
+
+th{
+    background-color: rgb(30,30,30);
+    color: white;
+}
+
+tfoot td{
+    font-weight: bold;
+    background-color: rgb(36,36,36);
+}
+
+.num{
+    text-align: right;
+    white-space: nowrap;
+}
+
+.srodek{
+    text-align: center;
+    width: 40px;
+}
+
+#lista tbody tr, #lista_kosza tbody tr{
+    cursor: pointer;
+}
+
+#lista tbody tr:hover, #lista_kosza tbody tr:hover{
+    background-color: rgb(70,70,70);
+}
+
+#lista tr.miesiac td{
+    background-color: rgb(28,58,64);
+    font-weight: bold;
+    cursor: default;
+}
+
+#lista tbody tr.miesiac:hover{
+    background-color: rgb(28,58,64);
+}
+
+.znaczek{
+    border-radius: 5px;
+    color: white;
+    font-size: 12px;
+    padding: 2px 7px;
+    background-color: rgb(80,80,80);
+    white-space: nowrap;
+}
+
+.znaczek.uwaga{
+    background-color: #8a5a00;
+}
+
+/* zestawienie miesięcy */
+.przewijane{
+    overflow-x: auto;
+}
+
+#miesiace th.kategoria{
+    font-size: 13px;
+    white-space: nowrap;
+}
+
+#miesiace td.kategoria{
+    font-size: 14px;
+    color: rgb(200,200,200);
+}
+
+.pasek_kol{
+    width: 22%;
+    min-width: 120px;
+}
+
+.pasek{
+    border-radius: 5px;
+    display: block;
+    height: 10px;
+    background-color: #00bcd4;
+}
+
+/* przyciski */
+input, select, button{
+    font-family: inherit;
+    font-size: 14px;
+}
+
+button, a.guzik_link{
+    border-radius: 5px;
+    padding: 9px 16px;
+    border: 2px solid rgb(120,120,120);
+    background-color: rgb(70,70,70);
+    color: white;
+    font-weight: bold;
+    cursor: pointer;
+    text-decoration: none;
+    display: inline-block;
+}
+
+button:hover, a.guzik_link:hover{
+    background-color: rgb(90,90,90);
+}
+
+button.cyan, a.guzik_link{
+    background-color: #00bcd4;
+    border: 2px solid #00bcd4;
+    color: rgb(30,30,30);
+}
+
+button.cyan:hover, a.guzik_link:hover{
+    background-color: #4dd9ec;
+    border: 2px solid #4dd9ec;
+}
+
+button.usun{
+    background-color: rgb(70,70,70);
+    border: 2px solid coral;
+    color: coral;
+}
+
+button.usun:hover{
+    background-color: coral;
+    color: rgb(36,36,36);
+}
+
+button.ocr{
+    border: 2px solid #c08a1e;
+    color: #e8b44a;
+}
+
+button.ocr:hover{
+    background-color: #c08a1e;
+    color: rgb(36,36,36);
+}
+
+button:disabled, button:disabled:hover{
+    opacity: 0.5;
+    cursor: wait;
+    background-color: rgb(70,70,70);
+    color: white;
+}
+
+#guziki_dol{
+    overflow: hidden;
+    margin-top: 28px;
+    padding-top: 14px;
+    border-top: 1px solid rgb(80,80,80);
+}
+
+#guziki_dol form{
+    float: left;
+    margin-right: 10px;
+}
+
+#guziki_zapisu{
+    text-align: right;
+}
+
+/* strona paragonu: zdjęcia po lewej, tabela po prawej */
+#left_side{
+    float: left;
+    width: 30%;
+}
+
+#right_side{
+    float: left;
+    width: 68%;
+    margin-left: 2%;
+    overflow-x: auto;
+}
+
+.zdjecie{
+    float: left;
+    width: 48%;
+    margin-right: 2%;
+}
+
+.zdjecie a.podpis{
+    display: block;
+    font-weight: bold;
+    color: white;
+    margin-bottom: 6px;
+}
+
+.zdjecie img{
+    width: 100%;
+    border-radius: 5px;
+    border: 1px solid rgb(90,90,90);
+    background-color: white;
+}
+
+#pola{
+    overflow: hidden;
+    margin-bottom: 12px;
+}
+
+#pola label{
+    float: left;
+    margin-right: 12px;
+    font-size: 13px;
+    color: rgb(170,170,170);
+}
+
+#pola input{
+    display: block;
+    margin-top: 3px;
+}
+
+input, select{
+    border-radius: 5px;
+    background-color: rgb(36,36,36);
+    color: white;
+    border: 1px solid rgb(100,100,100);
+    padding: 4px 5px;
+}
+
+input:focus, select:focus{
+    outline: none;
+    border: 1px solid #4dd9ec;
+}
+
+#pozycje td{
+    padding: 3px 4px;
+}
+
+#pozycje input, #pozycje select{
+    width: 100%;
+}
+
+#pozycje input[type="checkbox"]{
+    width: auto;
+}
+
+#pozycje input.nazwa{
+    min-width: 12em;
+}
+
+#pozycje input.liczba{
+    width: 5.5em;
+    text-align: right;
+}
+
+#pozycje input.litera{
+    width: 2.6em;
+    text-align: center;
+}
+
+#pozycje select.typ{
+    min-width: 6.5em;
+}
+
+#pozycje select.kat{
+    min-width: 9em;
+}
+
+tr.niska td{
+    background-color: rgb(85,72,20);
+}
+
+tr.rabat input.nazwa{
+    font-style: italic;
+}
+
+tr.zgodna td{
+    color: lawngreen;
+}
+
+tr.rozna td{
+    color: coral;
+}
+
+#kategorie{
+    width: auto;
+    min-width: 280px;
+}
+
+/* skanowanie */
+#pudlo{
+    border-radius: 5px;
+    max-width: 900px;
+    background-color: rgb(42,42,42);
+    border: 1px solid rgb(80,80,80);
+    padding: 16px;
+}
+
+#etap{
+    font-size: 19px;
+    font-weight: bold;
+    margin: 0px 0px 4px 0px;
+}
+
+/* logi bez zaokrągleń, mają wyglądać jak terminal */
+#log{
+    border-radius: 0px;
+    background-color: rgb(19,19,19);
+    color: rgb(200,200,200);
+    padding: 10px;
+    font-size: 12px;
+    max-height: 260px;
+    overflow: auto;
+    white-space: pre-wrap;
+}
+
+#pudlo form{
+    display: inline-block;
+}
+
+/* telefon - wszystko jedno pod drugim */
+@media (max-width: 900px){
+    #left_side, #right_side{
+        float: none;
+        width: 100%;
+        margin-left: 0px;
+    }
+    #lista, #pozycje{
+        display: block;
+        overflow-x: auto;
+    }
+    .navbar{
+        float: right;
+    }
+}
+
+#czasy{
+    clear: both;
+    padding-top: 8px;
+    font-size: 13px;
+    color: rgb(170,170,170);
+    margin-top: 8px;
+}
+
+#sprawdzony{
+    float: left;
+    margin-top: 10px;
+    color: rgb(200,200,200);
+}
+
+.znaczek.wzorzec{
+    background-color: rgb(0,120,135);
+}
+
+#czytelnosc_label{
+    float: left;
+    clear: left;
+    margin-top: 8px;
+    color: rgb(200,200,200);
+}
+
+#czytelnosc_label select{
+    margin-left: 6px;
+}
+
+.znaczek.wyblakly{
+    background-color: rgb(95,95,95);
+    color: rgb(230,230,230);
+}
+
+/* formularz łapie floaty (sprawdzony / druk), inaczej nagłówek pod nim wjeżdża obok */
+#right_side form{
+    overflow: hidden;
+}

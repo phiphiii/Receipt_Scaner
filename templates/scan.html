@@ -1,0 +1,115 @@
+{% extends "base.html" %}
+{% block title %}Skanowanie paragonu{% endblock %}
+{% block content %}
+                <a href="{{ url_for('index') }}">← lista paragonów</a>
+                <br><br>
+                <h1>Skanowanie paragonu</h1>
+                {% if message %}<p class="komunikat {{ message[0] }}">{{ message[1] }}</p>{% endif %}
+
+                <div id="pudlo">
+                    <p id="etap">{{ status.stage or "Skaner nie był uruchamiany ze strony." }}</p>
+                    <a class="szary" id="czas"></a>
+                    <p class="komunikat" id="wynik" style="display: none;"></p>
+                    <pre id="log">{{ status.log | join("\n") }}</pre>
+                    <form method="post" action="{{ url_for('scan_cancel') }}" id="przerwij_form" onsubmit="return przerwij()" {% if not status.running %}style="display: none;"{% endif %}>
+                        <button type="submit" class="usun">Przerwij skanowanie</button>
+                    </form>
+                    <!--start skanowania jest tylko tutaj (zakładka Skanowanie w navbarze)-->
+                    <form method="post" action="{{ url_for('scan_start') }}" id="start_form" {% if status.running %}style="display: none;"{% endif %}>
+                        {% if other_scanner %}
+                        <button type="button" disabled title="scanner.py działa poza stroną (np. uruchomiony ręcznie)">Skaner zajęty</button>
+                        {% else %}
+                        <button type="submit" class="cyan" id="start_guzik">{{ "Skanuj kolejny paragon" if status.result else "Skanuj paragon" }}</button>
+                        {% endif %}
+                    </form>
+                </div>
+
+                <script>
+                    // true jak na tej stronie było widać trwające skanowanie
+                    // (bez tego wejście w zakładkę po starym skanie od razu przerzucało do paragonu)
+                    var skan_na_oczach = false;
+
+                    // pyta serwer co robi skaner (co sekundę dopóki skanuje)
+                    function sprawdzSkaner(){
+                        var xhttp = new XMLHttpRequest();
+                        xhttp.onreadystatechange = function(){
+                            if(this.readyState == 4 && this.status == 200){
+                                pokazStan(JSON.parse(this.responseText));
+                            }
+                            if(this.readyState == 4 && this.status != 200){
+                                setTimeout(sprawdzSkaner, 2000);
+                            }
+                        };
+                        // ?t= żeby przeglądarka nie brała starej odpowiedzi z cache
+                        xhttp.open("GET", "{{ url_for('scan_status_json') }}?t=" + Date.now(), true);
+                        xhttp.send();
+                    }
+
+                    function pokazStan(s){
+                        // etap i log przez textContent, bo w logu mogą być znaki < >
+                        document.getElementById('etap').textContent = s.stage || "Skaner nie był uruchamiany ze strony.";
+                        if(s.started){
+                            document.getElementById('czas').innerHTML = "Czas: " + s.elapsed + " s";
+                        }
+                        document.getElementById('log').textContent = s.log.join("\n");
+                        document.getElementById('log').scrollTop = document.getElementById('log').scrollHeight;
+
+                        if(s.running == true){
+                            skan_na_oczach = true;
+                            document.getElementById('przerwij_form').style.display = "inline-block";
+                            document.getElementById('start_form').style.display = "none";
+                            setTimeout(sprawdzSkaner, 1000);
+                            return;
+                        }
+                        document.getElementById('przerwij_form').style.display = "none";
+                        document.getElementById('start_form').style.display = "inline-block";
+                        if(s.result){
+                            if(document.getElementById('start_guzik')){
+                                document.getElementById('start_guzik').innerHTML = "Skanuj kolejny paragon";
+                            }
+                            pokazWynik(s);
+                        }
+                    }
+
+                    function pokazWynik(s){
+                        var klasa = "err";
+                        var tekst = "Skaner zakończył się błędem (szczegóły w logu).";
+                        if(s.result == "ok"){
+                            klasa = "ok";
+                            tekst = "Paragon zeskanowany i odczytany, przechodzę do paragonu…";
+                        }
+                        if(s.result == "bez_ocr"){
+                            tekst = "Zdjęcia zapisane, ale sklejanie lub OCR się nie udały (szczegóły w logu).";
+                        }
+                        if(s.result == "brak_paragonu"){
+                            tekst = "Nie wykryto paragonu w ciągu {{ wait_timeout }} s. Włóż paragon i spróbuj ponownie.";
+                        }
+                        if(s.result == "nieudana"){
+                            tekst = "Paragon nie dojechał do kamery (zacięcie lub poślizg). Wyjmij go i spróbuj ponownie.";
+                        }
+                        if(s.result == "anulowano"){
+                            tekst = "Skanowanie przerwane.";
+                        }
+
+                        var adres = "";
+                        if(s.session){
+                            adres = "{{ url_for('receipt', session='SESSION') }}".replace("SESSION", s.session);
+                            tekst = tekst + ' <a href="' + adres + '">Otwórz paragon</a>';
+                        }
+                        document.getElementById('wynik').className = "komunikat " + klasa;
+                        document.getElementById('wynik').innerHTML = tekst;
+                        document.getElementById('wynik').style.display = "block";
+
+                        // po udanym skanie sam przechodzi do nowego paragonu
+                        if(s.result == "ok" && adres != "" && skan_na_oczach == true){
+                            setTimeout(function(){ location.href = adres; }, 1500);
+                        }
+                    }
+
+                    function przerwij(){
+                        return confirm("Czy na pewno chcesz przerwać skanowanie?\n\nSilnik zostanie zatrzymany, a paragon może zostać w podajniku.");
+                    }
+
+                    sprawdzSkaner();
+                </script>
+{% endblock %}

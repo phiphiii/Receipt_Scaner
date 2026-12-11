@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="pl">
+    <head>
+        <meta charset="utf-8">
+        <meta http-equiv="X-UA-Compatible" content="IE=edge">
+        <meta name="description" content="Skaner paragonów na Raspberry Pi">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>{% block title %}Paragony{% endblock %}</title>
+        <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    </head>
+    <body>
+        <div id="banner">
+            <a id="logo" href="{{ url_for('index') }}">Skaner paragonów</a>
+            <div class="navbar">
+                <!--aktywny link zaznaczany po nazwie strony z flaska-->
+                <a href="{{ url_for('index') }}" {% if request.endpoint in ['index', 'receipt'] %}class="active"{% endif %}>Paragony</a>
+                <a href="{{ url_for('scan_page') }}" {% if request.endpoint == 'scan_page' %}class="active"{% endif %}>Skanowanie{% if nav_scanning %} (w toku){% endif %}</a>
+                <a href="{{ url_for('trash') }}" {% if request.endpoint in ['trash', 'trash_receipt'] %}class="active"{% endif %}>Kosz{% if nav_trash_count %} ({{ nav_trash_count }}){% endif %}</a>
+            </div>
+        </div>
+        <div id="dayglow">
+            <div id="hotrod">
+{% block content %}{% endblock %}
+            </div>
+        </div>
+        <div class="footer">
+            2026 Skaner paragonów created by <a href="https://github.com/phiphiii" target="_blank">phiphi</a>
+        </div>
+    </body>
+</html>
