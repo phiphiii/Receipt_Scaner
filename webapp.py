@@ -45,6 +45,7 @@ import threading
 import time
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
+from difflib import SequenceMatcher
 from pathlib import Path
 
 from flask import Flask, abort, jsonify, redirect, render_template, request, send_file, url_for
@@ -102,12 +103,20 @@ CSV_DELIMITER = ";"                       # Same as ocr.py
 CSV_ENCODING = "utf-8-sig"                # Same as ocr.py (UTF-8 with BOM for Excel)
 ITEM_COLUMNS = ["lp", "typ", "nazwa", "ilosc", "cena_jedn", "wartosc", "ptu",
                 "dotyczy_lp", "zgodnosc_odczytow", "uwagi", "kategoria"]  # Column order of receipt.csv (ocr.py write_csv)
-ITEM_KINDS = ["pozycja", "rabat"]         # Values of the "typ" column
+ITEM_KINDS = ["pozycja", "rabat", "kaucja"]  # Values of the "typ" column ("kaucja": deposit, not counted in sums)
+DEPOSIT_KIND = "kaucja"                   # Returnable packaging deposit: paid back on return, so not an expense
 CATEGORIES = [                            # Product categories offered in the "kategoria" column (empty = not assigned)
     "Jedzenie", "Napoje", "Słodycze", "Używki", "Detergenty i kosmetyki", "Zdrowie i apteka",
     "Narzędzia", "Artykuły papiernicze", "Dom i ogród", "Odzież i obuwie", "Elektronika",
     "Zwierzęta", "Torby i opakowania", "Inne",
 ]
+CATEGORY_COLORS = {                       # Colour of each category in the spending bar on the main page
+    "Jedzenie": "#00bcd4", "Napoje": "#4a90e2", "Słodycze": "#e57399", "Używki": "#9b6ad6",
+    "Detergenty i kosmetyki": "#5cc8a8", "Zdrowie i apteka": "#e05a4f", "Narzędzia": "#a0825a",
+    "Artykuły papiernicze": "#e8c547", "Dom i ogród": "#7cb342", "Odzież i obuwie": "#f08c3a",
+    "Elektronika": "#7986cb", "Zwierzęta": "#c9a27e", "Torby i opakowania": "#8fa3ad", "Inne": "#b0b0b0",
+    "Bez kategorii": "rgb(90,90,90)",
+}
 LOW_AGREEMENT_PCT = 60                    # Lines with lower OCR agreement [%] are highlighted for checking
 EDITABLE_SUMMARY_FIELDS = ["sklep", "data", "godzina", "suma_wydrukowana"]  # Header fields editable on the page
 
@@ -125,13 +134,15 @@ MESSAGES = {                              # Messages shown after a redirect: key
     "brak_obrazu": ("err", "Brak oczyszczonego zdjęcia (stitched/receipt_clean.png), nie można odczytać paragonu ponownie."),
 }
 
+LEARNED_SHOPS_FILE = "sklepy.txt"         # Shops corrected by the user, read by ocr.py (same as ocr.py LEARNED_SHOPS_FILE)
+SHOP_SPELLING_SIMILARITY = 0.8            # A misread name less similar (0-1) than this to the shop is saved as its spelling
 TRASH_SUBDIR = "kosz"                     # Deleted receipts are moved here (captures/kosz/session_...) and can be restored
 
 SCANNER_SCRIPT = Path(__file__).with_name("scanner.py")  # Started with --once by the "Skanuj paragon" button
 SCAN_WAIT_TIMEOUT = 120                   # How long the scanner started from the page waits for a receipt [s]
 SCAN_LOG_NAME = ".web_scan.log"           # Output of the scanner started from the page (inside BASE_CAPTURE_DIR)
 SCAN_LOG_TAIL_LINES = 12                  # Number of last log lines shown on the scanning page
-SCANNER_PROCESS_PATTERN = r"python3? .*scanner\.py"  # Matched with pgrep -f
+SCANNER_PROCESS_PATTERN = r"python3? .*scanner\.py"  # Pattern of a running scanner process (pgrep -f)
 
 PREVIEW_WIDTH_PX = 900                    # Width of the preview images shown on the page [px]
 PREVIEW_JPEG_QUALITY = 85                 # JPEG quality of the previews [%]
@@ -229,15 +240,23 @@ def atomic_write_csv(path: Path, rows: list[list[str]]) -> None:
 
 
 def items_total(items: list[dict[str, str]]) -> Decimal:
-    """Sum of the 'wartosc' column (discounts are negative)."""
-    return sum((parse_amount(it["wartosc"]) or Decimal(0) for it in items), Decimal(0))
+    """Sum of the 'wartosc' column (discounts are negative, deposits are left out)."""
+    return sum((parse_amount(it["wartosc"]) or Decimal(0) for it in items if it["typ"] != DEPOSIT_KIND), Decimal(0))
+
+
+def deposit_total(items: list[dict[str, str]]) -> Decimal | None:
+    """Sum of the deposit lines, None when the receipt has none."""
+    deposits = [parse_amount(it["wartosc"]) or Decimal(0) for it in items if it["typ"] == DEPOSIT_KIND]
+    return sum(deposits, Decimal(0)) if deposits else None
 
 
 def category_totals(items: list[dict[str, str]]) -> list[tuple[str, Decimal]]:
-    """Sum per category; a discount counts in the category of the line it applies to."""
+    """Sum per category; a discount counts in the category of the line it applies to, deposits are left out."""
     by_lp = {it["lp"]: it for it in items}
     totals: dict[str, Decimal] = {}
     for it in items:
+        if it["typ"] == DEPOSIT_KIND:
+            continue
         category = it.get("kategoria", "")
         if it["typ"] == "rabat" and not category:
             category = by_lp.get(it["dotyczy_lp"], {}).get("kategoria", "")
@@ -271,7 +290,7 @@ def receipt_info(path: Path) -> ReceiptInfo:
         time=summary.get("godzina") or scan_time,
         shop=summary.get("sklep", ""),
         total=total,
-        items=sum(1 for it in items if it["typ"] != "rabat"),
+        items=sum(1 for it in items if it["typ"] == "pozycja"),
         sums_ok=summary.get("suma_zgodna", ""),
         has_ocr=(ocr_dir / ITEMS_CSV).exists(),
         edited=(ocr_dir / ORIGINAL_ITEMS_CSV).exists(),
@@ -424,6 +443,39 @@ def save_receipt(path: Path, rows: list[dict[str, str]], summary_updates: dict[s
     summary["suma_zgodna"] = "" if printed is None else ("tak" if printed == total else "nie")
     summary["edytowano_recznie"] = "tak"
     atomic_write_csv(ocr_dir / SUMMARY_CSV, [["pole", "wartosc"]] + [[k, v] for k, v in summary.items()])
+
+
+def learn_shop(name: str, misread: str = "") -> None:
+    """Adds a shop name corrected by the user to LEARNED_SHOPS_FILE, so that the next OCR recognises it.
+    The name the OCR read before the correction is kept after ";" when it differs a lot from the shop name
+    (e.g. "H&M ; HóH Hennes 6 Hauritz"), because then the shop name alone would not match the header."""
+    entries = [[part.strip() for part in line.split(";") if part.strip()] for line in read_learned_shops()]
+    entries = [e for e in entries if e]
+    names = [e[0].lower() for e in entries]
+    misread = misread.replace(";", " ").strip()
+    if misread.lower() in names:          # the old name was a learned shop too: not a misreading of this one
+        misread = ""
+    if misread and SequenceMatcher(None, misread.upper(), name.upper()).ratio() >= SHOP_SPELLING_SIMILARITY:
+        misread = ""                      # similar enough, the shop name alone matches it
+    if name.lower() in names:
+        entry = entries[names.index(name.lower())]
+        if not misread or misread.lower() in (p.lower() for p in entry):
+            return
+        entry.append(misread)
+    else:
+        entries.append([name] + ([misread] if misread else []))
+    try:
+        (BASE_CAPTURE_DIR / LEARNED_SHOPS_FILE).write_text("".join(" ; ".join(e) + "\n" for e in entries),
+                                                           encoding="utf-8")
+    except OSError:                       # read-only folder: the receipt is still saved
+        pass
+
+
+def read_learned_shops() -> list[str]:
+    try:
+        return (BASE_CAPTURE_DIR / LEARNED_SHOPS_FILE).read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return []
 
 
 def set_reference(path: Path, checked: bool) -> None:
@@ -615,18 +667,39 @@ def pln_filter(value: Decimal | None) -> str:
     return "—" if value is None else f"{fmt_amount(value)} zł"
 
 
+@dataclass
+class CategoryShare:
+    """One category in the spending breakdown: sum, share of all categories [%] and bar colour."""
+    name: str
+    total: Decimal
+    percent: float
+    color: str
+
+
+def category_breakdown(categories: dict[str, Decimal]) -> list[CategoryShare]:
+    """Categories sorted by sum (largest first) with their share of the positive sums."""
+    order = CATEGORIES + ["Bez kategorii"]
+    names = sorted(categories, key=lambda c: (-categories[c], order.index(c) if c in order else len(order)))
+    whole = sum((max(v, Decimal(0)) for v in categories.values()), Decimal(0))
+    return [CategoryShare(c, categories[c], float(100 * max(categories[c], Decimal(0)) / whole) if whole else 0.0,
+                          CATEGORY_COLORS.get(c, "rgb(90,90,90)")) for c in names]
+
+
 @app.route("/")
 def index():
     receipts = list_receipts()
     grand_total = sum((r.total for r in receipts if r.total is not None), Decimal(0))
     months = group_by_month(receipts)
-    used = {name for m in months for name in m.categories}
-    month_categories = [c for c in CATEGORIES + ["Bez kategorii"] if c in used]
-    category_sums = {c: sum((m.categories.get(c, Decimal(0)) for m in months), Decimal(0)) for c in month_categories}
+    all_categories: dict[str, Decimal] = {}
+    for m in months:
+        for name, value in m.categories.items():
+            all_categories[name] = all_categories.get(name, Decimal(0)) + value
+    # Breakdown shown under the month table: all months together, then each month
+    breakdowns = [("razem", "Razem (wszystkie miesiące)", category_breakdown(all_categories))]
+    breakdowns += [(m.month, m.label, category_breakdown(m.categories)) for m in months]
     max_month = max((m.total for m in months), default=Decimal(0))
     return render_template("index.html", receipts=receipts, grand_total=grand_total, base_dir=BASE_CAPTURE_DIR,
-                           months=months, month_categories=month_categories, max_month=max_month,
-                           category_sums=category_sums,
+                           months=months, max_month=max_month, breakdowns=breakdowns,
                            message=page_message())
 
 
@@ -678,6 +751,9 @@ def receipt(session: str):
                 errors.append(f"Data {updates['data']} jest późniejsza niż dzień skanowania "
                               f"{session_datetime(session)[0]}: paragon nie może być z przyszłości.")
         if not errors:
+            old_shop = read_summary(ocr_dir / SUMMARY_CSV).get("sklep", "")
+            if updates.get("sklep") and updates["sklep"] != old_shop:
+                learn_shop(updates["sklep"], old_shop)
             save_receipt(path, rows, updates)
             save_readability(path, request.form.get("czytelnosc", ""))
             checked = request.form.get("wzorzec") == "1"
@@ -698,6 +774,7 @@ def receipt(session: str):
         editable_fields=EDITABLE_SUMMARY_FIELDS, kinds=ITEM_KINDS, categories=CATEGORIES,
         category_totals=category_totals(items),
         items_sum=items_total(items), printed=parse_amount(summary.get("suma_wydrukowana", "")),
+        deposit=deposit_total(items),
         has_photo=images["photo"] is not None, has_clean=images["clean"] is not None,
         message=page_message() if request.method == "GET" else None,
         timings=read_timings(path), readability=READABILITY,
@@ -742,7 +819,7 @@ def trash_receipt(session: str):
     images = image_paths(path)
     return render_template(
         "trash_receipt.html", info=receipt_info(path), items=items, summary=summary,
-        category_totals=category_totals(items), items_sum=items_total(items),
+        category_totals=category_totals(items), items_sum=items_total(items), deposit=deposit_total(items),
         printed=parse_amount(summary.get("suma_wydrukowana", "")),
         has_photo=images["photo"] is not None, has_clean=images["clean"] is not None,
         message=page_message(),

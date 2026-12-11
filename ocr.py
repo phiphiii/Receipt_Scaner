@@ -125,6 +125,10 @@ REMAINDER_SCORE = -3.0                   # Score of setting the only unreadable 
 CARD_PAYMENT_VOTE = 2                    # Votes of one reading of a card payment amount for the total (other readings: 1)
 PRICE_AS_TOTAL_VOTE = 0.5               # Votes of a price reading as the total of a line with quantity 1 (no consistent reading)
 TAX_MATCH_VOTE = 2                       # Votes of one reading of the VAT amount ("PTU A 23% 1,01") for a group sale
+NAME_MIN_WORD = 4                        # Letters of the shortest word that makes a real product name (shorter = OCR noise)
+SAME_PRODUCT_SIMILARITY = 0.9            # Lines with names at least this similar (0-1) and the same VAT are one product
+SAME_PRODUCT_VOTE = 2                    # Extra votes for the price of the other lines of one product (= one consistent reading)
+SURE_AGREEMENT = 0.5                     # A line read consistently by at least this share of variants is sure of its price
                                          # (or a total) whose VAT at that rate gives exactly this amount
 # Digits that the receipt font makes easy to confuse (measured on test receipts: 5/9, 3/9, 0/6, 3/8, 1/7)
 DIGIT_CONFUSIONS = {"0": "68", "1": "7", "3": "89", "5": "69", "6": "058", "7": "1", "8": "036", "9": "35"}
@@ -145,6 +149,12 @@ ITEM_RE = re.compile(
     r"(?:^|(?<=\s))(?P<qty>[\dIlTif|!J]\d{0,2}(?:[,.]\d{1,3})?)\s*(?P<unit>[a-zA-Z]{1,3}\.?)??\s*[*x×:+«]{1,2}\s*"
     r"(?P<price>\d{1,4}\s?[,.]\s?\d{2})\d?\s*[=\-:zZ7]*\s*"
     r"(?P<total>\d{1,4}\s?[,. ]\s?\d{2})(?!\d{2})\d?\s*(?P<vat>\S?)\s*$")
+# Rossmann prints the decimal comma so thin that it is often lost: "DOLINAN. PREMIUM BL 2 x4 19 8 38B"
+SPACED_ITEM_RE = re.compile(r"(?:^|(?<=\s))(?P<qty>[\dIlTif|!J]\d{0,2})\s*[x×*]\s*(?P<p1>\d{1,4})\s(?P<p2>\d{2})\s+"
+                            r"(?P<t1>\d{1,4})[ ,.](?P<t2>\d{2})(?P<rest>\d?\s*\S?\s*)$")
+# Kaufland prints a one-letter marker between the name and the quantity ("MlekpolSalami t 1SZT x5,99",
+# "ShebaKarmaKot60g i 2SZT", "PepsiMax 2L H 3SZT"); it is not part of the product name
+NAME_MARKER_RE = re.compile(r"\s+_?[tiH1]$")
 DISCOUNT_WORD_RE = re.compile(r"^\W{0,2}\S?(?:OPUST|PUST|RABAT|ABAT)\S?\s+", re.IGNORECASE)
 DISCOUNT_RE = re.compile(r"-\s?(?P<amount>\d{1,4}\s?[,.]?\s?\d{2})\d?\s*(?P<vat>\S?)\s*$")
 DISCOUNT_LABEL_RE = re.compile(r"^\W{0,2}[A-Z]{1,2}[A-Z\W\d]{1,4}\s+D[OU0Q]\W*$")
@@ -154,9 +164,11 @@ PARTIAL_ITEM_RE = re.compile(r"(?:^|(?<=\s))(?P<qty>[\dIl|]\d{0,2}(?:[,.]\d{1,3}
                              r"(?P<price>\d{1,4}[,.]\d{2})\s*=?\W{0,4}$")
 # Start of the quantity part of a purchase line ("1szt*", "lszt+", "2 szt."), used when nothing else was read
 QTY_START_RE = re.compile(r"\s[\dIl|]?\s?szt|\s[\dIl|]\d{0,2}(?:[,.]\d{1,3})?\s*[*x×]")
-FUEL_QTY_PRICE_RE = re.compile(r"(?P<q1>\d{1,3})\s?[ ,.]\s?(?P<q2>\d{2,3})\s*[*x×a+]\s*"
+FUEL_QTY_PRICE_RE = re.compile(r"(?P<q1>\d{1,3})\s?[ ,.]\s?(?P<q2>\d{2,3})\s*[*x×a+s»]\s*"
                                r"(?P<p1>\d{1,2})\s?[ ,.]\s?(?P<p2>\d{2})\s*$")
 FUEL_TOTAL_RE = re.compile(r"(?P<t1>\d{1,4})\s?[ ,._]\s?(?P<t2>\d{2})(?P<vat>\d|[A-Za-z])?\s*$")
+# Long fuel name on its own line and "24 44x7 51 183 54B" (quantity, price and total) on the next one
+FUEL_LINE_RE = re.compile(FUEL_QTY_PRICE_RE.pattern.removesuffix(r"\s*$") + r"\s+" + FUEL_TOTAL_RE.pattern)
 # A discount named on its own line ("OBNIŻKA -2.93B", "Rabat -2,93"); the minus is often lost.
 # "SUMA OBNIŻEK" (sum of the discounts) does not match: it ends with "-EK", not "-KA"
 NAMED_DISCOUNT_RE = re.compile(r"BN\S{0,2}\s?[ZŻ]KA\b|\bRABAT\b", re.IGNORECASE)
@@ -164,24 +176,36 @@ NAMED_DISCOUNT_RE = re.compile(r"BN\S{0,2}\s?[ZŻ]KA\b|\bRABAT\b", re.IGNORECASE
 # A number of 2-4 digits ending with 6, standing alone (not part of "0,5L", "6X1,5L", "12%") and not
 # followed by a unit, gets the last 6 replaced by G
 GRAMS_AS_6_RE = re.compile(r"(?<![\w,.])([1-9]\d{0,2})6(?![\w,.%])(?!\s*(?:G|KG|DAG|ML|L|SZT|X)\b)", re.IGNORECASE)
+# Other units in a product name misread the same way (the thin "L" is read as "1", "I" or "|"):
+# a volume with decimals "0,51" / "1,51" / "0,331" -> "0,5L" / "1,5L" / "0,33L" (a misread L after the decimals),
+# "1I" / "2|" -> "1L" / "2L", "500M1" -> "500ML", "1K6" -> "1KG", "25DA6" -> "25DAG". Plain integers ("11")
+# and volumes ending with 0 ("1,01" is not "1,0L") are left alone, because the litre and the number can not
+# be told apart there
+UNIT_FIXES = [
+    (re.compile(r"(?<![\w,.])(\d{1,2}[,.]\d?[1-9])[1Il|](?![\w,.%])"), r"\1L"),
+    (re.compile(r"(?<![\w,.])([1-9]\d{0,2})[I|](?![\w,.%])"), r"\1L"),
+    (re.compile(r"(?<![\w,.])(\d{1,4}\s?)M[1I|](?!\w)", re.IGNORECASE), r"\1ML"),
+    (re.compile(r"(?<![\w,.])(\d{1,4}(?:[,.]\d{1,3})?\s?)K[6Ģ](?!\w)", re.IGNORECASE), r"\1KG"),
+    (re.compile(r"(?<![\w,.])(\d{1,3}\s?)DA6(?!\w)", re.IGNORECASE), r"\1DAG"),
+]
 # Lines whose date is not the purchase date ("Zwrot towaru do dnia: 2026-12-18" on H&M receipts)
 DATE_SKIP_RE = r"zwrot|[zż]wrot|do\s+dnia|wa[zż]n|termin"
 # VAT amount of one group: "PTU A 23% 1,01" (Rossmann, H&M), "Kwota PTU A 23,00% 4,93" (Carrefour)
-TAX_RATE_RE = re.compile(r"PTU\s*(?P<vat>\S)\s+(?P<rate>\d{1,2})(?:[,.]\d{1,2})?\s*%(?P<rest>.*)$")
-# Chains recognised in the header (garbled names such as "HóH Hennes 6 Hauritz" are replaced by the brand)
-KNOWN_SHOPS = [
-    ("H&M", r"Hennes|Ma?uritz|\bH\s?&\s?M\b"),
-    ("Rossmann", r"\bRo[s5]{1,2}[mn]a[mn]{1,2}\b"),
-    ("Carrefour", r"CAR+EF+O?UR"),
-    ("ORLEN", r"\b[OU0]RLEN\b"),
-    ("Biedronka", r"Biedron|Jeronim"),
-    ("Lidl", r"\bLidl\b"),
-    ("Żabka", r"\b[ŻZ]abka\b"),
-    ("Kaufland", r"Kaufland"),
-    ("Auchan", r"Auchan"),
-    ("Sinsay", r"\bSIN[S5]AY"),                         # "SINSAY 3312242" (shop number after the name)
-    ("Komputronik", r"\bK\S{1,3}P[UV]T\S{1,3}N[IL1]K\b"),  # "KUHMPUTKUNIK S.A."
-]
+TAX_RATE_RE = re.compile(r"P[TI]U\s*(?P<vat>\S)\s+(?P<rate>\d{1,2})(?:[,.]\d{1,2})?\s*%(?P<rest>.*)$")
+# Returnable packaging deposit ("KAUCJA BUTELKA PET", "OPAKOWANIA ZWROTNE SUMA 2,00"): not part of the purchase,
+# so it is a separate line type ("kaucja") that is not counted in the sum of the receipt
+DEPOSIT_RE = r"KA[UV]C[JI]|OPAK\S*\s+Z\S?ROTN|Z.ROTNE\s+SUM"
+# A summary of the deposit lines ("Suma kaucji 1,50", "Kaucja pobrana 1,50"): used instead of the single lines
+DEPOSIT_SUM_RE = r"SUM|RAZEM|[LŁ][AĄ]CZN|POBRAN"
+# Deposit paid out to the customer for returned packaging (negative amount)
+DEPOSIT_RETURN_RE = r"ZWROT\S*\s+KAUC|WYDAN\S*\s+KAUC|ZWR[OÓ]CON"
+# Payment and total lines that can mention the deposit ("DO ZAPŁATY z kaucją") but are not deposit lines
+NOT_DEPOSIT_RE = r"ZAP.ATY|KART|GOT[OÓ]WK|P.ATNO|SUMA\s*PLN|RESZT"
+# Known shops: there is no built-in list, the shops come only from this file in the captures folder.
+# webapp.py adds a shop when the user corrects its name on the receipt page. One shop per line:
+# "Name" or "Name ; misread header text ; ..." (the misread texts are other spellings of the same shop)
+LEARNED_SHOPS_FILE = "sklepy.txt"
+LEARNED_SHOP_SIMILARITY = 0.8            # Minimum similarity (0-1) of header words to a learned shop name
 
 
 @dataclass
@@ -205,7 +229,7 @@ class ReceiptLine:
 class Item:
     """Purchase line or discount parsed from the receipt."""
 
-    kind: str                                  # "pozycja" or "rabat"
+    kind: str                                  # "pozycja", "rabat" or "kaucja" (deposit, not counted in the sum)
     name: str
     qty: Decimal | None
     price: Decimal | None
@@ -508,7 +532,10 @@ def name_prefix_char(name: str) -> str:
 
 
 def fix_grams(name: str) -> str:
-    """Restores the "G" of a weight read as "6" ("FIX KNORR 396 DO" -> "FIX KNORR 39G DO", GRAMS_AS_6_RE)."""
+    """Restores the units of a product name misread as digits: "FIX KNORR 396" -> "39G" (GRAMS_AS_6_RE),
+    "COLA 0,51" -> "0,5L", "500M1" -> "500ML", "1K6" -> "1KG" (UNIT_FIXES)."""
+    for pattern, replacement in UNIT_FIXES:
+        name = pattern.sub(replacement, name)
     return GRAMS_AS_6_RE.sub(lambda m: m.group(1) + "G", name)
 
 
@@ -521,6 +548,7 @@ def clean_name(name: str, prefixed: bool = False) -> str:
     name = name.strip(" |.,;:'\"”“»«„")
     name = re.sub(r"[\s_\-.]+$", "", name)            # "1,5L __" (dashes of the next line)
     name = DISCOUNT_WORD_RE.sub("", name)             # "OPUST A_NAPÓJ ..." -> "A_NAPÓJ ..."
+    name = NAME_MARKER_RE.sub("", name).rstrip()      # "MlekpolSalami t" -> "MlekpolSalami"
     stripped = re.sub(r"^\S{0,2}_\s?", "", name)      # "A_", "kŁ_", "_" (VAT prefix, possibly misread)
     if stripped != name:
         return re.sub(r"\s{2,}", " ", fix_grams(stripped)).strip()
@@ -616,6 +644,13 @@ def parse_item(line: ReceiptLine) -> Item | None:
     for variant, text in line.readings.items():
         match = ITEM_RE.search(normalize(text))
         if not match:
+            spaced = SPACED_ITEM_RE.search(normalize(text))
+            if spaced:
+                # "2 x4 19 8 38B" -> "2 x4,19 8,38B" (decimal commas lost in the thin print)
+                text = (f"{normalize(text)[:spaced.start()]}{spaced['qty']} x{spaced['p1']},{spaced['p2']} "
+                        f"{spaced['t1']},{spaced['t2']}{spaced['rest']}")
+                match = ITEM_RE.search(text)
+        if not match:
             continue
         try:
             qty = to_quantity(match["qty"])
@@ -647,6 +682,12 @@ def parse_item(line: ReceiptLine) -> Item | None:
         # Only consistent readings are plausible alternatives: when every reading shows 1*25,50, a total
         # read as 25,90 is a misread total and must not be used to "fix" the sum
         votes = Counter({v: n for v, n in votes.items() if v == total or any(p[3] == v for p in consistent)})
+        # A different price read with quantity 1 ("1 x27 99 27,39" next to "1 x27 39 27,39") is still a weak
+        # alternative of the total for the sum check: here both numbers were misread the same way
+        for p in parsed:
+            if p[1] == 1 and p[2] not in votes:
+                votes[p[2]] = PRICE_AS_TOTAL_VOTE
+                price_alternatives[p[2]] = p[2]
     else:
         # "1 x5,39 5,38": with quantity 1 the total equals the price, so a price reading is a plausible
         # total for the sum check (the larger total digits are not always read better)
@@ -755,6 +796,13 @@ def parse_named_discount(line: ReceiptLine) -> Item | None:
     return item
 
 
+def fuel_consistent(qty_price: re.Match, total: re.Match) -> bool:
+    """True if QTY * PRICE rounds to TOTAL for a fuel line read without decimal dots."""
+    qty = Decimal(f"{qty_price['q1']}.{qty_price['q2']}")
+    price = Decimal(f"{qty_price['p1']}.{qty_price['p2']}")
+    return abs(qty * price - Decimal(f"{total['t1']}.{total['t2']}")) <= Decimal("0.01")
+
+
 def parse_fuel_item(first: ReceiptLine, second: ReceiptLine) -> Item | None:
     """Parses "NAME 24 44x7 51" with the total ("183.54B") on the next line, decimal dots possibly lost.
 
@@ -763,14 +811,145 @@ def parse_fuel_item(first: ReceiptLine, second: ReceiptLine) -> Item | None:
     """
     joined = ReceiptLine(first.top, second.bottom)
     for name in set(first.readings) & set(second.readings):
-        head = first.readings[name].replace("]", "1").rstrip(" |[")
-        match, total = FUEL_QTY_PRICE_RE.search(head), FUEL_TOTAL_RE.search(normalize(second.readings[name]))
-        if match and total:
-            vat = total["vat"] if total["vat"] and not total["vat"].isdigit() else ""
-            joined.readings[name] = (f"{head[:match.start()]}{match['q1']},{match['q2']}*{match['p1']},{match['p2']}"
-                                     f"= {total['t1']},{total['t2']} {vat}").strip()
+        total = FUEL_TOTAL_RE.search(normalize(second.readings[name]))
+        if not total:
+            continue
+        text = first.readings[name]
+        # "]" is either a misread "1" ("7 5]") or the frame of the image after the price ("7 51]")
+        for head in (text.replace("]", "1").rstrip(" |["), text.rstrip(" |[]")):
+            match = FUEL_QTY_PRICE_RE.search(head)
+            if match:
+                joined.readings[name] = fuel_reading(head[:match.start()], match, total)
+                if fuel_consistent(match, total):
+                    break
     item = parse_item(joined) if joined.readings else None
     return item if item is not None and item.consistent else None
+
+
+def fuel_reading(name: str, qty_price: re.Match, total: re.Match) -> str:
+    """Fuel line rewritten as "NAME 24,44*7,51= 183,54 B" for parse_item."""
+    vat = total["vat"] if total["vat"] and not total["vat"].isdigit() else ""
+    return (f"{name}{qty_price['q1']},{qty_price['q2']}*{qty_price['p1']},{qty_price['p2']}"
+            f"= {total['t1']},{total['t2']} {vat}").strip()
+
+
+def parse_fuel_line(line: ReceiptLine) -> Item | None:
+    """Parses "24 44x7 51 183 54B": a fuel name so long that quantity, price and total went to the next line.
+
+    The name is taken from the line above (like any purchase line without a name); accepted only when some
+    reading is consistent (QTY * PRICE = TOTAL), because the pattern without decimal dots is loose.
+    """
+    fixed = ReceiptLine(line.top, line.bottom)
+    for name, text in line.readings.items():
+        match = FUEL_LINE_RE.search(normalize(text).replace("]", "1"))
+        if match:
+            fixed.readings[name] = fuel_reading(normalize(text)[:match.start()], match, match)
+    item = parse_item(fixed) if fixed.readings else None
+    return item if item is not None and item.consistent else None
+
+
+def parse_deposit(line: ReceiptLine) -> Item | None:
+    """Parses a returnable packaging deposit line ("KAUCJA BUTELKA PET 3*0,50= 1,50", "Kaucja 0,50").
+
+    The deposit is paid back when the packaging is returned, so it is not part of the purchase: the line
+    gets the type "kaucja" and is left out of the sum of the receipt and of the sum check.
+    """
+    item = parse_item(line)
+    if item is None:
+        amounts = [abs(v) for v in amounts_in(line)]
+        if not amounts:
+            return None
+        value = majority(amounts)
+        names = []
+        for name, text in line.readings.items():
+            found = re.search(AMOUNT, normalize(text)) if name != "digits" else None
+            if found and text[:found.start()].strip():
+                names.append(normalize(text)[:found.start()])
+        item = Item(kind="kaucja", name="", qty=None, price=None, total=value, vat="", line=line,
+                    votes=dict(Counter(amounts)), name_candidates=[clean_name(n) for n in names], raw_names=names)
+        item.agreement = sum(1 for v in amounts if v == value) / len(line.readings)
+    item.kind, item.vat = "kaucja", ""
+    if find_line([line], DEPOSIT_RETURN_RE) is not None and item.total > 0:
+        item.total = -item.total                  # deposit paid out for returned packaging
+    return item
+
+
+def footer_deposits(footer: list[ReceiptLine], head: list[ReceiptLine]) -> list[Item]:
+    """Deposit lines printed outside the purchase lines (non-fiscal printout before or after the receipt).
+
+    "OPAKOWANIA ZWROTNE SUMA" (Carrefour) is the sum of the returnable packaging and is used alone. Otherwise
+    every line with "KAUCJA" and an amount is a deposit line, unless a summary ("Suma kaucji", "Kaucja
+    pobrana") is printed: then only the summary is used, so that no deposit is counted twice.
+    """
+    for lines in (footer, head):
+        index = find_line(lines, r"ZWROTNE\s+SUM|Z.ROTNE\s+SUM")
+        if index is not None and amounts_in(lines[index]):
+            item = parse_deposit(lines[index])
+            item.total = deposit_amount(lines, index)
+            item.qty = item.price = None
+            return [item]
+    found = [line for line in footer if find_line([line], DEPOSIT_RE) is not None
+             and find_line([line], NOT_DEPOSIT_RE) is None and amounts_in(line)]
+    summary = [line for line in found if find_line([line], DEPOSIT_SUM_RE) is not None]
+    items = [parse_deposit(line) for line in (summary[:1] or found)]
+    return [it for it in items if it is not None]
+
+
+def same_product_prices(items: list[Item]) -> None:
+    """Uses the price of the other lines of the same product for a line that is not sure of its own.
+
+    Four cartons of the same milk cost the same, so when one line has no consistent reading (or none at all,
+    faded print) the price read consistently on the other lines with the same name and VAT group gets
+    the most votes (SAME_PRODUCT_VOTE more than its best reading), so the line takes it. A line read consistently by
+    most variants keeps its own price: the same name can have different prices (DEALZ: "PEPSI MAX" 1 l three
+    times and 0,33 l once). A consistent line read by few variants takes the price only when one of its
+    readings showed it. The sum check later can still change the value.
+    """
+    products = [it for it in items if it.kind == "pozycja"]
+    # Names as read on each line: choose_names gives an unread line the name of a similar product
+    # ("ALOUETTE PREMIUM" next to "ALOUETTE RĘCZNIK"), which must not make them one product here
+    own = {id(it): consensus(it.name_candidates) or it.name for it in products}
+    for item in products:
+        if item.consistent and item.agreement >= SURE_AGREEMENT and not item.unread:
+            continue
+        sure = [it for it in products if it is not item and it.consistent and not it.unread
+                and it.agreement >= SURE_AGREEMENT and (it.vat == item.vat or not it.vat or not item.vat)
+                and similarity(own[id(it)], own[id(item)]) >= SAME_PRODUCT_SIMILARITY]
+        prices = Counter(it.price for it in sure)
+        if not prices:
+            continue
+        (price, count), *rest = prices.most_common()
+        if rest and rest[0][1] == count:
+            continue                               # the other lines disagree: no price to take
+        if item.unread:
+            item.qty, item.price, item.total = Decimal(1), price, price
+            item.votes, item.price_alternatives = {price: SAME_PRODUCT_VOTE}, {price: price}
+            item.unread = False
+            item.notes = [n for n in item.notes if not n.startswith("cena nieczytelna: uzupełnij")]
+            item.notes.append(f"cena nieczytelna, przyjęta z pozycji o tej samej nazwie ({fmt(price)}): sprawdź ilość")
+            continue
+        qty = item.qty or Decimal(1)
+        value = money(qty * price)
+        if value == item.total:
+            if not item.consistent:
+                # The other lines of the product confirm the value: no digit-confusion "fix" of the sum check
+                item.votes = {**item.votes, value: item.votes.get(value, 0) + SAME_PRODUCT_VOTE}
+                item.consistent = True
+            continue
+        if item.consistent and value not in item.votes:
+            continue                               # a sure reading of a different price is kept
+        votes = dict(item.votes)
+        if item.consistent:
+            votes[value] += SAME_PRODUCT_VOTE * min(count, 2)
+        else:
+            # No reading of the line agrees with itself: the price of the same product wins (often all
+            # variants make the same mistake, e.g. 3,93 instead of 3,99); the old value stays an alternative
+            votes[value] = max(votes.values(), default=0) + SAME_PRODUCT_VOTE
+        item.votes = votes
+        item.price_alternatives[value] = price
+        if votes[value] > votes.get(item.total, 0):
+            item.notes.append(f"cena przyjęta z pozycji o tej samej nazwie (odczyt {fmt(item.total)} → {fmt(value)})")
+            item.total, item.price, item.qty = value, price, qty
 
 
 def is_discount_label(line: ReceiptLine) -> bool:
@@ -783,6 +962,11 @@ def is_discount_label(line: ReceiptLine) -> bool:
         if re.search(r"R?[A-Z]BA\S?\s*D[OU0]|RABAT", text, re.IGNORECASE) or DISCOUNT_LABEL_RE.match(text):
             votes += 1
     return votes >= 1 and not amounts_in(line, r"\d+[,.]\d{2}")
+
+
+def has_word(name: str) -> bool:
+    """True if the name has a word of at least NAME_MIN_WORD letters (not just OCR noise like "l", "Naa")."""
+    return re.search(rf"[A-Za-zĄ-Żą-ż]{{{NAME_MIN_WORD},}}", name or "") is not None
 
 
 def choose_names(items: list[Item]) -> None:
@@ -831,13 +1015,20 @@ def choose_names(items: list[Item]) -> None:
             item.notes.append("nie znaleziono pozycji, której dotyczy rabat")
         if item.target is not None and not item.vat:
             item.vat = items[item.target].vat
+        elif item.target is not None and not items[item.target].vat:
+            # "5,998": the VAT letter of the product read as a digit, the discount below shows it ("-0,26B")
+            items[item.target].vat = item.vat
 
     for group in groups:
         discounts = [it for it in items if it.kind == "rabat" and it.target is not None and items[it.target] in group]
-        if not discounts:
-            continue
-        name = consensus([c for it in group + discounts for c in it.name_candidates])
-        for item in group + discounts:
+        # Only a discount that repeats the product name votes on it: "OPUST Kupon XTRA -0,26" (Kaufland)
+        # names the coupon, and its readings would outvote the product's own name
+        voters = [it for it in discounts if similarity(consensus(it.name_candidates), group[0].name) >= NAME_GROUP_SIMILARITY]
+        name = consensus([c for it in group + voters for c in it.name_candidates])
+        # A discount without a name ("OBNIŻKA") or with only noise for a name ("l", "i": the amount
+        # "-2,33 A" printed below the label, DEALZ) gets the product's name
+        nameless = [it for it in discounts if not has_word(consensus(it.name_candidates))]
+        for item in group + voters + nameless:
             item.name = name
 
 
@@ -976,6 +1167,12 @@ def choose_targets(items: list[Item], letters: list[str], group_votes: dict[str,
     if best is None:            # nothing consistent: report the most voted readings, change no line
         groups = {g: group_votes[g].most_common(1)[0][0] for g in known}
         total = totals[0]
+        items_sum = sum((it.total for it in items), Decimal("0"))
+        close = [t for t in totals if t is not None and total_votes[t] * 2 >= total_votes[total]]
+        if total is not None and close:
+            # Of the well supported readings the one nearest to the sum of the lines: Rossmann "KARTA VISA B
+            # 111,38" read as 141,38 in every variant, while "SUMA PLN 111,38" and the lines (114,74) agree
+            total = min(close, key=lambda t: (abs(t - items_sum), -total_votes[t]))
         if letters and len(groups) == len(letters):
             # prefer a total reading that agrees with the printed sales per VAT group
             group_total = sum(groups.values(), Decimal("0"))
@@ -1144,17 +1341,23 @@ def add_tax_votes(footer: list[ReceiptLine], items: list[Item], group_votes: dic
     """
     rates: dict[str, Counter] = {}
     taxes: dict[str, Counter] = {}
+    # With one VAT group on the receipt a misread group letter of the VAT line ("PTU 6 23% 1.01" next to
+    # "PTU A 23% 1.01", Rossmann) is that group, otherwise it would look like a second group
+    known = {it.vat for it in items if it.vat} | {g for g, v in group_votes.items() if v}
+    only = next(iter(known)) if len(known) == 1 else None
     for line in footer:
         for text in line.readings.values():
             match = TAX_RATE_RE.search(normalize(text))
             letter = vat_votes(match.group("vat")) if match else None
+            letter = only if letter and only else letter
             amounts = re.findall(AMOUNT, match.group("rest")) if match else []
             if letter and amounts and to_decimal(amounts[-1]) is not None:
                 rates.setdefault(letter, Counter())[int(match.group("rate"))] += 1
                 taxes.setdefault(letter, Counter())[to_decimal(amounts[-1])] += 1
     if len(rates) == 1:
         letter = next(iter(rates))
-        tax_sum = find_line(footer, r"SUMA\s*PTU|Podatek\s*PTU")
+        # "SUMA PTU 1.01", also read as "SUKA PTU" or "GUMA PTU"
+        tax_sum = find_line(footer, r"[SG]U[MK]A\s*PTU|Podatek\s*PTU")
         if tax_sum is not None:
             taxes[letter].update(amounts_in(footer[tax_sum]))
     single = len(rates) == 1 and {g for g, v in group_votes.items() if v} <= set(rates)
@@ -1177,7 +1380,44 @@ def add_tax_votes(footer: list[ReceiptLine], items: list[Item], group_votes: dic
                     total_votes[value] += bonus
 
 
-def parse_receipt(lines: list[ReceiptLine], latest: date | None = None) -> Receipt:
+def load_learned_shops(session_or_image: Path) -> list[str]:
+    """Shop names learned from the user's corrections (LEARNED_SHOPS_FILE in the captures folder)."""
+    path = session_or_image.resolve()
+    for folder in [path, *path.parents][:4]:
+        file = folder / LEARNED_SHOPS_FILE
+        if file.is_file():
+            try:
+                names = file.read_text(encoding="utf-8").splitlines()
+            except OSError:
+                return []
+            return [n.strip() for n in names if n.strip(" ;")]
+    return []
+
+
+def learned_shop(lines: list[ReceiptLine], shops: list[str]) -> str | None:
+    """Learned shop name found in the header lines: any run of words similar to the name (or to one of its
+    misread spellings saved after ";") in any reading."""
+    best, best_score = None, LEARNED_SHOP_SIMILARITY
+    for entry in shops:
+        spellings = [part.strip() for part in entry.split(";") if part.strip()]
+        if not spellings:
+            continue
+        shop = spellings[0]
+        for target in (spelling.upper() for spelling in spellings):
+            size = len(target.split())
+            for line in lines:
+                for name, text in line.readings.items():
+                    if name == "digits":
+                        continue
+                    words = text.upper().split()
+                    for i in range(max(1, len(words) - size + 1)):
+                        score = similarity(" ".join(words[i:i + size]), target)
+                        if score >= best_score and (best is None or score > best_score or len(shop) > len(best)):
+                            best, best_score = shop, score
+    return best
+
+
+def parse_receipt(lines: list[ReceiptLine], latest: date | None = None, shops: list[str] | None = None) -> Receipt:
     """Turns the grouped OCR lines into purchase lines, header data and check sums."""
     # Start of the purchase lines: "PARAGON FISKALNY". "NIEFISKALNY" must not match: a non-fiscal printout
     # (e.g. "BŁĘDNE DANE", returnable packaging) can be printed before or after the receipt.
@@ -1186,7 +1426,7 @@ def parse_receipt(lines: list[ReceiptLine], latest: date | None = None) -> Recei
         start = next((i - 1 for i, line in enumerate(lines) if parse_item(line)), 0)
     # End of the purchase lines: the sums ("Suma Opustów" on Carrefour receipts, then the sales per VAT group)
     end = find_line(lines, r"Sprz.d\S*\s*o.od|\b[ou]p[o0]dat\S*\s*k?owan|\bo.od\S*\s*P\S{1,3}\s|SUMA\s*PLN|Podatek\s*PTU|"
-                           r"^\W?[S$5][uv][mnhk][ao]\s+\S*[oó][wu]\b|SUMA\s*PTU|^\W?PTU\s+\S\s+\d{1,2}(?:[,.]\d{1,2})?\s*%",
+                           r"^\W?[S$5][uv][mnhk][ao]\s+\S*[oó][wu]\b|OPUSTY\s+\S{0,2}\S?CZNIE|SUMA\s*PTU|^\W?PTU\s+\S\s+\d{1,2}(?:[,.]\d{1,2})?\s*%",
                      start + 1)
     if end is None:
         end = len(lines)
@@ -1200,8 +1440,8 @@ def parse_receipt(lines: list[ReceiptLine], latest: date | None = None) -> Recei
     if shop > 0 and find_line([head[shop]], street) is not None:
         shop -= 1                       # "Rossmann … / ul. Nieborowska 10 / 80-034 Gdańsk": street above the code
     header = {
-        "sklep": next((brand for brand, pattern in KNOWN_SHOPS if find_line(head[:shop + 1], pattern) is not None),
-                      head[shop].text.strip(" |") if head else ""),
+        # Known shops come only from the user's file (LEARNED_SHOPS_FILE), otherwise the line as read
+        "sklep": learned_shop(head[:(address or shop) + 1], shops or []) or (head[shop].text.strip(" |") if head else ""),
         "adres": ", ".join(line.text.strip(" |") for line in head[shop + 1:(address or shop + 1) + 1]),
         # "NIP 937-00-08-168"; on ORLEN receipts the "N" is often read as "U" and the dashes as spaces
         "nip": re.sub(r"\s", "", vote_regex(head[shop:], r"\b[NU]I?P[.:]?\s*(\d{3}\s?-?\s?\d{2}\s?-?\s?\d{2}\s?-?\s?\d{3})\b")),
@@ -1222,13 +1462,24 @@ def parse_receipt(lines: list[ReceiptLine], latest: date | None = None) -> Recei
             expect_discount = True
             pending = None
             continue
+        if not expect_discount and find_line([line], DEPOSIT_RE) is not None and find_line([line], NOT_DEPOSIT_RE) is None:
+            item = parse_deposit(line)
+            if item is not None:
+                pending = None
+                items.append(item)
+                continue
         item = parse_discount(line) if expect_discount else parse_item(line)
         if item is None and not expect_discount and i < len(region) and has_qty_price(line):
             # "NAME  24,44*7,51" with the total on the next line (long fuel names, e.g. ORLEN)
             joined = join_lines(line, region[i])
             item = parse_item(joined)
+            if item is not None and not item.consistent:
+                # "24 44x7.51" read as quantity 44 (decimal dot of the quantity lost): the fuel pattern is better
+                item = parse_fuel_item(line, region[i]) or item
             if item is not None:
                 i += 1
+        if item is None and not expect_discount:
+            item = parse_fuel_line(line)
         if item is None and not expect_discount and i < len(region):
             item = parse_fuel_item(line, region[i])
             if item is not None:
@@ -1248,18 +1499,25 @@ def parse_receipt(lines: list[ReceiptLine], latest: date | None = None) -> Recei
                 print(f"[UWAGA] Nie rozpoznano wiersza: {line.text}")
             pending = line if re.search(r"[A-Za-zĄ-Żą-ż]{3}", line.text) else None
             continue
-        if item.kind == "pozycja" and pending is not None and not any(len(n) >= 3 for n in item.name_candidates):
-            # The name was printed on the line above the quantity and price
+        if item.kind == "pozycja" and pending is not None and not has_word(consensus(item.name_candidates)):
+            # The name was printed on the line above the quantity and price; what is left of the name on the
+            # quantity line is noise ("Naa 1* 4,50 4,50A" under "NAPOJ GAZOWANY ZERO PEPSI MAX", DEALZ)
             item.name_candidates = [clean_name(t) for t in pending.readings.values() if t.strip()]
             item.raw_names = [t for t in pending.readings.values() if t.strip()]
         pending = None
         items.append(item)
-    choose_names(items)
-
     footer = lines[end:]
+    if not any(it.kind == "kaucja" for it in items):
+        items += footer_deposits(footer, lines[:start])
+    choose_names(items)
+    same_product_prices(items)
+    deposits = [it for it in items if it.kind == "kaucja"]
+    deposit = sum((it.total for it in deposits), Decimal("0"))
+    all_items, items = items, [it for it in items if it.kind != "kaucja"]
 
     # Sales per VAT group ("Sprzed. opod. PTU A 104,89"): votes of all readings for every group letter
     group_votes: dict[str, Counter] = {}
+    seen_letters: set[str] = set()              # group letters also from lines whose amount was not read
     for line in footer:
         letters_read = []
         for text in line.readings.values():
@@ -1267,23 +1525,25 @@ def parse_receipt(lines: list[ReceiptLine], latest: date | None = None) -> Recei
             match = re.search(r"[ou]pod\S*(?:\s+k?owana)?\s+(?:P\S{1,3}\s+)?(\S)(?:\s|:|$)", text, re.IGNORECASE)
             if match and vat_votes(match.group(1)):
                 letters_read.append(vat_votes(match.group(1)))
+        if letters_read:
+            seen_letters.add(majority(letters_read))
         if letters_read and amounts_in(line):
             group_votes.setdefault(majority(letters_read), Counter(amounts_in(line)))
-    if len(group_votes) == 1:
+    if len(group_votes) == 1 or (not group_votes and len(seen_letters) == 1):
         # Only one VAT group on the receipt: a line whose VAT letter was not read belongs to it
-        only = next(iter(group_votes))
+        # (ORLEN: "Sprzedaż opodatkowana B: 180 61" with the decimal dot lost, the letter is still read)
+        only = next(iter(group_votes or seen_letters))
         for item in items:
             item.vat = item.vat or only
     letters = sorted({it.vat for it in items if it.vat} | set(group_votes))
 
-    # Printed total: "SUMA PLN" (large font, often misread), the payment minus returnable packaging
-    # (deposit, e.g. "OPAKOWANIA ZWROTNE SUMA 2,00") and the sum of the sales per VAT group
+    # Printed total: "SUMA PLN" (large font, often misread; without the deposit), the payment minus the
+    # deposit ("DO ZAPŁATY" includes it, e.g. "OPAKOWANIA ZWROTNE SUMA 2,00") and the sum of the sales per VAT group
     total_votes: Counter = Counter()
-    suma = find_line(footer, r"S[UV]\S{1,2}:?\s*P\S?N\b|[UV]MA[\W_]*P[LŁ]N\b")
+    # "SUMA PLN" in large print, also read as "SUHĄ PL 111,38" or "9UHA PLN" (Rossmann)
+    suma = find_line(footer, r"S[UV]\S{1,2}:?\s*P\S?N\b|[UV]MA[\W_]*P[LŁ]N\b|^\W?[S$59][UV][A-ZĄ-Ż]{1,3}\s+P[LŁ]N?\s+\d")
     if suma is not None:
         total_votes.update(amounts_in(footer[suma]))
-    deposit_line = find_line(footer, r"ZWROTNE\s+SUM|Z.ROTNE\s+SUM")
-    deposit = deposit_amount(footer, deposit_line) if deposit_line is not None else Decimal("0")
     # Payment line: the first matching line with an amount ("ROZLICZENIE PŁATNOŚCI" above it has none)
     paid = next((i for i, line in enumerate(footer) if amounts_in(line)
                  and find_line([line], r"P.atno|KARTA|GOT[OÓ]WKA|ZAP.ATY|VISA|MASTERCARD") is not None), None)
@@ -1313,6 +1573,8 @@ def parse_receipt(lines: list[ReceiptLine], latest: date | None = None) -> Recei
                                                "tak" if printed == group_sum else "nie")
     items_sum = sum((it.total for it in items), Decimal("0"))
 
+    if deposits:
+        checks["kaucja"] = fmt(deposit)       # not counted in the sum of the receipt
     checks = {
         "suma_wydrukowana": fmt(printed_total),
         "suma_pozycji": fmt(items_sum),
@@ -1323,7 +1585,7 @@ def parse_receipt(lines: list[ReceiptLine], latest: date | None = None) -> Recei
     tax = find_line(footer, r"Podatek\s*PTU|SUMA\s*PTU")
     if tax is not None and amounts_in(footer[tax]):
         checks["podatek_ptu"] = fmt(majority(amounts_in(footer[tax])))
-    return Receipt(items, header, checks)
+    return Receipt(all_items, header, checks)
 
 
 def write_csv(receipt: Receipt, output_dir: Path) -> tuple[Path, Path]:
@@ -1426,7 +1688,7 @@ def ocr_receipt(input_path: Path, output_dir: Path | None = None, save_text: boo
 
     raw_text: dict[str, str] = {}
     lines = read_lines(gray, gray_photo, raw_text)
-    receipt = parse_receipt(lines, latest_receipt_date(image_path))
+    receipt = parse_receipt(lines, latest_receipt_date(image_path), load_learned_shops(input_path))
     items_path, summary_path = write_csv(receipt, output_dir)
     with (output_dir / "receipt_ocr.txt").open("w", encoding="utf-8") as f:
         for name, text in raw_text.items():
@@ -1435,6 +1697,8 @@ def ocr_receipt(input_path: Path, output_dir: Path | None = None, save_text: boo
 
     products = [it for it in receipt.items if it.kind == "pozycja"]
     discounts = [it for it in receipt.items if it.kind == "rabat"]
+    if receipt.checks.get("kaucja"):
+        print(f"[INFO] Kaucja {receipt.checks['kaucja']} (nie jest wliczana do sumy).")
     print(f"[INFO] Odczytano {len(products)} pozycji i {len(discounts)} rabatów, "
           f"suma pozycji {receipt.checks['suma_pozycji']}, na paragonie {receipt.checks['suma_wydrukowana'] or '?'}.")
     if receipt.checks["suma_zgodna"] != "tak":
