@@ -1,207 +1,211 @@
-# Skaner paragonów
+# Receipt scanner
 
-Prototyp skanera paragonów na Raspberry Pi 4. Urządzenie samo wciąga wsunięty paragon,
-fotografuje go fragmentami, skleja zdjęcia w jeden obraz, odczytuje tekst programem Tesseract
-(OCR) i zapisuje pozycje zakupu w plikach CSV. Wyniki przegląda się i poprawia na stronie
-internetowej urządzenia, która pokazuje też zestawienie wydatków według miesięcy i kategorii.
-Wszystkie dane zostają lokalnie na karcie pamięci Raspberry Pi.
+A receipt scanner prototype built on a Raspberry Pi 4. The device pulls in an inserted receipt,
+photographs it piece by piece, stitches the photos into one image, reads the text with Tesseract
+(OCR) and saves the purchased items to CSV files. The results are reviewed and corrected on the
+device's web page, which also shows a summary of expenses by month and by category.
+All data stays locally on the Raspberry Pi's memory card.
 
-## Spis treści
+The user interface and the program messages are in Polish, because the scanner is designed for
+Polish receipts.
 
-- [Struktura repozytorium](#struktura-repozytorium)
-- [Sprzęt](#sprzęt)
-- [Wymagane oprogramowanie](#wymagane-oprogramowanie)
-- [Przygotowanie Raspberry Pi i kamery](#przygotowanie-raspberry-pi-i-kamery)
-- [Instalacja i uruchomienie](#instalacja-i-uruchomienie)
-- [Praca na komputerze bez urządzenia](#praca-na-komputerze-bez-urządzenia)
-- [Kalibracja](#kalibracja)
-- [Zasady przy zmianach w kodzie](#zasady-przy-zmianach-w-kodzie)
-- [Instrukcja użytkowania (skrócona)](#instrukcja-użytkowania-skrócona)
+## Table of contents
 
-## Struktura repozytorium
+- [Repository structure](#repository-structure)
+- [Hardware](#hardware)
+- [Required software](#required-software)
+- [Preparing the Raspberry Pi and the camera](#preparing-the-raspberry-pi-and-the-camera)
+- [Installation and start-up](#installation-and-start-up)
+- [Working on a computer without the device](#working-on-a-computer-without-the-device)
+- [Calibration](#calibration)
+- [Rules for code changes](#rules-for-code-changes)
+- [User guide (short)](#user-guide-short)
 
-| Ścieżka | Zawartość |
+## Repository structure
+
+| Path | Contents |
 |---|---|
-| `scanner.py` | program sterujący skanowaniem: czujnik IR, silnik krokowy, oświetlenie LED i kamera; po sesji uruchamia sklejanie i OCR |
-| `stitch.py` | sklejanie klatek sesji w jeden obraz paragonu |
-| `preprocess.py` | oczyszczanie pojedynczych klatek (kadrowanie papieru, wyrównanie jasności, binaryzacja, usuwanie przebitek) |
-| `ocr.py` | odczyt sklejonego paragonu programem Tesseract (model `pol`) i zapis do CSV |
-| `webapp.py` | strona internetowa urządzenia (Flask, port 8000) |
-| `templates/`, `static/` | szablony HTML podstron i arkusz stylów |
-| `receipt-web.service`, `install_web_service.sh` | usługa `systemd` uruchamiająca stronę przy starcie RPi i skrypt instalujący ją |
-| `test_ocr.py` | test poprawności i czasu odczytu na zeskanowanych paragonach |
-| `CamCali.py` | seria zdjęć z oświetleniem dla różnych położeń soczewki (dobór ostrości) |
-| `FocusTest.py` | test autofocusa i zdjęcie w pełnej rozdzielczości sensora (16 MP) |
-| `test.py` | wypisuje właściwości, kontrolki i tryby pracy kamery |
-| `requirements.txt` | biblioteki Pythona |
+| `scanner.py` | scanning control program: IR sensor, stepper motor, LED lighting and camera; after a session it runs stitching and OCR |
+| `stitch.py` | stitching the frames of a session into one receipt image |
+| `preprocess.py` | cleaning single frames (paper cropping, brightness equalization, binarization, removal of print showing through) |
+| `ocr.py` | reading the stitched receipt with Tesseract (`pol` model) and saving to CSV |
+| `webapp.py` | the device's web page (Flask, port 8000) |
+| `templates/`, `static/` | HTML templates of the subpages and the style sheet |
+| `receipt-web.service`, `install_web_service.sh` | `systemd` service that starts the web page when the RPi boots and the script that installs it |
+| `test_ocr.py` | accuracy and time test of reading the scanned receipts |
+| `requirements.txt` | Python libraries |
 
-Wszystkie programy leżą w głównym katalogu, bo importują się nawzajem (`scanner.py` po sesji
-wywołuje `stitch.py` i `ocr.py`, a strona uruchamia `scanner.py`).
+All programs are in the root folder, because they import each other (`scanner.py` calls
+`stitch.py` and `ocr.py` after a session, and the web page starts `scanner.py`).
 
-## Sprzęt
+## Hardware
 
-| Element | Podłączenie (numeracja BCM) |
+| Component | Connection (BCM numbering) |
 |---|---|
-| Silnik krokowy 28BYJ-48 + sterownik ULN2003 | zasilanie 5 V; IN1 = 17, IN2 = 27, IN3 = 22, IN4 = 23; 4096 półkroków na obrót wału |
-| Odbiciowy czujnik IR (TCRT5000) | zasilanie **3,3 V** (przy 5 V wyjście czujnika mogłoby uszkodzić GPIO); sygnał na 24, stan wysoki = paragon |
-| Pasek LED COB 5 V | plus z pinu 5 V RPi, masa przełączana modułem MOSFET (klucz po stronie masy) sterowanym z pinu 18 |
-| Kamera z sensorem IMX519 | złącze CSI, obsługa przez `picamera2`; ostrość ustawiana ręcznie (ok. 6 cm od paragonu) |
+| 28BYJ-48 stepper motor + ULN2003 driver | 5 V supply; IN1 = 17, IN2 = 27, IN3 = 22, IN4 = 23; 4096 half-steps per shaft revolution |
+| Reflective IR sensor (TCRT5000) | **3.3 V** supply (at 5 V the sensor output could damage the GPIO); signal on 24, high state = receipt |
+| 5 V COB LED strip | plus from the RPi 5 V pin, ground switched by a MOSFET module (low-side switch) controlled from pin 18 |
+| Camera with the IMX519 sensor | CSI connector, handled by `picamera2`; focus set manually (approx. 6 cm from the receipt) |
 
-Numery pinów są stałymi `STEPPER_PINS`, `IR_PIN` i `LED_PIN` na początku `scanner.py`.
-Czułość czujnika IR ustawia się potencjometrem na jego module.
+The pin numbers are the constants `STEPPER_PINS`, `IR_PIN` and `LED_PIN` at the top of `scanner.py`.
+The IR sensor sensitivity is set with the potentiometer on its module.
 
-## Wymagane oprogramowanie
+## Required software
 
-Na Raspberry Pi:
+On the Raspberry Pi:
 
-- Raspberry Pi OS z biblioteką `libcamera`,
+- Raspberry Pi OS with the `libcamera` library,
 - Git,
-- Python 3 z bibliotekami z pakietów systemowych:
+- Python 3 with libraries from the system packages:
   ```bash
   sudo apt install python3-opencv python3-numpy python3-pil python3-picamera2 python3-rpi.gpio python3-flask
   ```
-  `picamera2` i `RPi.GPIO` instaluj tylko z `apt`: wersje z `pip` nie współpracują
-  z systemowymi sterownikami kamery i GPIO,
-- Tesseract z modelem polskim (bez niego skaner zapisuje i skleja zdjęcia, ale ich nie odczytuje):
+  install `picamera2` and `RPi.GPIO` only from `apt`: the `pip` versions do not work with the
+  system camera and GPIO drivers,
+- Tesseract with the Polish model (without it the scanner saves and stitches the photos, but does
+  not read them):
   ```bash
   sudo apt install tesseract-ocr tesseract-ocr-pol
   ```
 
-Na komputerze (do pracy nad sklejaniem, OCR i stroną): Python 3,
-`pip install -r requirements.txt` oraz Tesseract z modelem polskim
+On a computer (for work on stitching, OCR and the web page): Python 3,
+`pip install -r requirements.txt` and Tesseract with the Polish model
 (macOS: `brew install tesseract tesseract-lang`).
 
-## Przygotowanie Raspberry Pi i kamery
+## Preparing the Raspberry Pi and the camera
 
-Kamera IMX519 nie jest wykrywana automatycznie. W pliku `/boot/firmware/config.txt` ustaw:
+The IMX519 camera is not detected automatically. Set in `/boot/firmware/config.txt`:
 
 ```ini
 camera_auto_detect=0
 dtoverlay=imx519
 ```
 
-Po ponownym uruchomieniu RPi sprawdź kamerę poleceniem `python3 test.py`. Jeśli kamera nie
-zostanie znaleziona, sprawdź orientację i osadzenie taśmy w złączu.
+After rebooting the RPi, check the camera with `rpicam-hello --list-cameras`. If the camera is not
+found, check the orientation and seating of the ribbon cable in the connector.
 
-## Instalacja i uruchomienie
+## Installation and start-up
 
 ```bash
 git clone https://github.com/phiphiii/Receipt_Scaner.git
 cd Receipt_Scaner
-./install_web_service.sh          # strona jako usługa systemd, startuje z systemem
+./install_web_service.sh          # web page as a systemd service, starts with the system
 ```
 
-Skrypt wypisze adres strony, `http://<adres RPi>:8000`. Logi strony:
+The script prints the page address, `http://<RPi address>:8000`. Web page logs:
 `journalctl -u receipt-web.service -f`.
 
-Skaner uruchamia się ze strony (zakładka **Skanowanie**) albo z konsoli:
+The scanner is started from the web page (**Skanowanie** tab) or from the console:
 
 ```bash
-python3 scanner.py                       # pętla: każdy wsunięty paragon to osobna sesja
-python3 scanner.py --once                # jeden paragon i koniec programu
-python3 scanner.py --once --wait-timeout 120   # czekaj na paragon najwyżej 120 s
+python3 scanner.py                       # loop: every inserted receipt is a separate session
+python3 scanner.py --once                # one receipt, then the program ends
+python3 scanner.py --once --wait-timeout 120   # wait for a receipt for at most 120 s
 ```
 
-Kody wyjścia: 0 OK, 2 brak paragonu, 3 paragon nie dojechał do kamery, 4 przerwano (SIGTERM).
+Exit codes: 0 OK, 2 no receipt, 3 the receipt did not reach the camera, 4 interrupted (SIGTERM).
 
-Dane trafiają do `~/receipt_scanner/captures/session_RRRRMMDD_GGMMSS/`:
+The data is saved in `~/receipt_scanner/captures/session_YYYYMMDD_HHMMSS/`:
 
-| Plik | Zawartość |
+| File | Contents |
 |---|---|
-| `frame_NNNN.jpg` | kolejne zdjęcia paragonu |
-| `czasy.csv` | czasy etapów sesji i liczba zdjęć |
-| `stitched/receipt_gray.png`, `stitched/receipt_clean.png` | sklejony paragon (szary i czarno-biały) |
-| `ocr/receipt.csv`, `ocr/receipt_summary.csv` | pozycje oraz nagłówek i sumy (średnik, przecinek dziesiętny, otwiera się w polskim Excelu) |
-| `ocr/receipt_ocr.txt` | surowy tekst z Tesseracta |
-| `ocr/wzorzec.csv`, `ocr/wzorzec_summary.csv` | wzorzec sprawdzony ręcznie na stronie (dla `test_ocr.py`) |
-| `czytelnosc.txt` | ocena czytelności wydruku zapisana na stronie |
+| `frame_NNNN.jpg` | consecutive photos of the receipt |
+| `czasy.csv` | times of the session stages and the number of photos |
+| `stitched/receipt_gray.png`, `stitched/receipt_clean.png` | stitched receipt (grayscale and black-and-white) |
+| `ocr/receipt.csv`, `ocr/receipt_summary.csv` | items, and the header with the totals (semicolon, decimal comma, opens in Polish Excel) |
+| `ocr/receipt_ocr.txt` | raw text from Tesseract |
+| `ocr/wzorzec.csv`, `ocr/wzorzec_summary.csv` | reference checked manually on the web page (for `test_ocr.py`) |
+| `czytelnosc.txt` | print legibility rating saved on the web page |
 
-Katalog danych strony zmienia zmienna `RECEIPTS_DIR`, port zmienna `RECEIPTS_PORT`.
+The data folder of the web page is set by the `RECEIPTS_DIR` variable, the port by `RECEIPTS_PORT`.
 
-Aktualizacja kodu na RPi:
+Updating the code on the RPi:
 
 ```bash
 git pull
 sudo systemctl restart receipt-web.service
 ```
 
-Po zmianie w `ocr.py` nie trzeba skanować od nowa: przycisk **Odczytaj paragon ponownie** na
-podstronie paragonu odczytuje zapisany obraz nową wersją programu.
+After a change in `ocr.py` there is no need to scan again: the **Odczytaj paragon ponownie**
+(read the receipt again) button on the receipt subpage reads the saved image with the new version
+of the program.
 
-## Praca na komputerze bez urządzenia
+## Working on a computer without the device
 
-`stitch.py`, `ocr.py`, `preprocess.py`, `test_ocr.py` i `webapp.py` nie używają GPIO ani kamery,
-więc działają na zwykłym komputerze z kopią katalogu sesji z RPi:
+`stitch.py`, `ocr.py`, `preprocess.py`, `test_ocr.py` and `webapp.py` do not use the GPIO or the
+camera, so they run on a regular computer with a copy of a session folder from the RPi:
 
 ```bash
-python3 stitch.py <katalog sesji> --debug                  # sklejanie + mapa pochodzenia fragmentów
-python3 ocr.py <katalog sesji> -o <katalog wyniku> --text   # odczyt + surowy tekst wszystkich wariantów
-RECEIPTS_DIR=<kopia captures> python3 webapp.py             # strona na http://localhost:8000
-python3 test_ocr.py <kopia captures> --szczegoly            # test OCR względem wzorców
+python3 stitch.py <session folder> --debug                   # stitching + map of where the fragments come from
+python3 ocr.py <session folder> -o <output folder> --text    # reading + raw text of all variants
+RECEIPTS_DIR=<copy of captures> python3 webapp.py            # web page at http://localhost:8000
+python3 test_ocr.py <copy of captures> --szczegoly           # OCR test against the references
 ```
 
-Skanowanie ze strony na komputerze nie zadziała (brak czujnika, silnika i kamery), reszta strony
-działa jak na RPi.
+Scanning from the web page does not work on a computer (no sensor, motor or camera); the rest
+of the page works as on the RPi.
 
-`test_ocr.py` odczytuje ponownie paragony oznaczone na stronie jako sprawdzone i porównuje wynik
-ze wzorcem (raport w `test_ocr_raport.csv`). Uruchom go przed zmianą w `ocr.py` i po niej:
-gorszy wynik na którymkolwiek paragonie oznacza, że poprawka psuje inny układ paragonu.
-Nie uruchamiaj kilku odczytów naraz: Tesseract zajmuje wszystkie rdzenie i kolejne odczyty
-przekraczają limit czasu.
+`test_ocr.py` reads again the receipts marked as checked on the web page and compares the result
+with the reference (report in `test_ocr_raport.csv`). Run it before and after a change in `ocr.py`:
+a worse result on any receipt means that the fix breaks another receipt layout.
+Do not run several readings at once: Tesseract uses all cores and the following readings exceed
+the time limit.
 
-## Kalibracja
+## Calibration
 
-Parametry zależne od egzemplarza są stałymi na początku `scanner.py`, oznaczonymi komentarzem
-`TO CALIBRATE`:
+Parameters that depend on the particular device are constants at the top of `scanner.py`,
+marked with the `TO CALIBRATE` comment:
 
-| Parametr | Jak dobrać |
+| Parameter | How to choose it |
 |---|---|
-| `LENS_POSITION` | `python3 CamCali.py` robi serię zdjęć dla różnych położeń soczewki w `~/receipt_scanner/focus_test/`; wpisz wartość z najostrzejszym tekstem (dla ok. 6 cm to ok. 16,7 dioptrii) |
-| `EXPOSURE_TIME_US`, `ANALOGUE_GAIN` | papier jasny, nadruk nieprześwietlony |
-| `PAPER_BRIGHTNESS_MIN` | próg między jasnością papieru a tłem za paragonem |
-| `INITIAL_FEED_STEPS` | odległość od czujnika IR do kadru kamery |
-| `STEPS_PER_CHUNK` | przesuw między zdjęciami; mniejszy niż wysokość kadru, żeby klatki się nakładały |
-| `TAIL_CHUNKS_AFTER_LOSS` | ok. `INITIAL_FEED_STEPS / STEPS_PER_CHUNK` |
-| `EJECT_STEPS` | paragon po sesji ma w całości opuścić prowadnicę |
+| `LENS_POSITION` | take test photos with the lighting on for several lens positions (e.g. `rpicam-still --lens-position <dioptres> -o test.jpg`); set the value with the sharpest text (approx. 16.7 dioptres for approx. 6 cm) |
+| `EXPOSURE_TIME_US`, `ANALOGUE_GAIN` | bright paper, print not overexposed |
+| `PAPER_BRIGHTNESS_MIN` | threshold between the brightness of the paper and the background behind the receipt |
+| `INITIAL_FEED_STEPS` | distance from the IR sensor to the camera frame |
+| `STEPS_PER_CHUNK` | feed between photos; smaller than the frame height, so that the frames overlap |
+| `TAIL_CHUNKS_AFTER_LOSS` | approx. `INITIAL_FEED_STEPS / STEPS_PER_CHUNK` |
+| `EJECT_STEPS` | after the session the receipt must leave the guide completely |
 
-`STEP_DELAY` nie schodzi poniżej ok. 0,001 s, bo silnik gubi kroki.
+`STEP_DELAY` should not go below approx. 0.001 s, because the motor loses steps.
 
-## Zasady przy zmianach w kodzie
+## Rules for code changes
 
-- **Sterowanie sekwencyjne:** silnik nigdy nie pracuje jednocześnie z LED i kamerą. Równoczesna
-  praca powodowała spadki napięcia (*Low voltage warning*) i nagrzewanie RPi, a zdjęcie w ruchu
-  jest rozmyte.
-- Kamera jest konfigurowana raz na starcie i przy każdym zdjęciu tylko włączana i wyłączana
-  (nie twórz `Picamera2()` od nowa dla każdej klatki).
-- Bloki `finally` zawsze wyłączają cewki silnika i LED, także po Ctrl+C i przerwaniu ze strony.
-- `scanner.py` nie uruchomi się poza RPi; po zmianach sprawdź przynajmniej składnię
-  (`python3 -m py_compile scanner.py`), a działanie przetestuj na urządzeniu.
-- Docstringi i komentarze w kodzie po angielsku, komunikaty `print` po polsku, parametry jako
-  stałe WIELKIMI LITERAMI na początku pliku z komentarzem i jednostką.
+- **Sequential control:** the motor never runs at the same time as the LED and the camera.
+  Running them together caused voltage drops (*Low voltage warning*) and heating of the RPi, and
+  a photo taken in motion is blurred.
+- The camera is configured once at start-up and only switched on and off for each photo
+  (do not create `Picamera2()` again for every frame).
+- The `finally` blocks always switch off the motor coils and the LED, also after Ctrl+C and after
+  an interruption from the web page.
+- `scanner.py` does not run outside the RPi; after changes check at least the syntax
+  (`python3 -m py_compile scanner.py`) and test the behaviour on the device.
+- Docstrings and comments in the code in English, `print` messages in Polish, parameters as
+  UPPERCASE constants at the top of the file with a comment and a unit.
 
-## Instrukcja użytkowania (skrócona)
+## User guide (short)
 
-1. Podłącz zasilanie RPi. Strona startuje sama; otwórz `http://<adres RPi>:8000` na komputerze
-   lub telefonie w tej samej sieci lokalnej.
-2. W zakładce **Skanowanie** kliknij **Skanuj paragon** i w ciągu 120 s wsuń paragon
-   (szerokość do 80 mm, płaski, bez zagnieceń) **nadrukiem w dół**. Puść go, gdy rolki zaczną
-   go wciągać, a po wysunięciu wyjmij go z drugiej strony.
-3. Po sklejeniu i odczycie (zwykle kilkadziesiąt sekund) strona sama przejdzie do podstrony
-   paragonu. Porównaj wynik z papierowym paragonem: najpierw wiersze podświetlone (najmniej pewny
-   odczyt) i znacznik **do sprawdzenia** (suma pozycji różna od sumy z paragonu). Popraw pola,
-   przypisz kategorie, wybierz czytelność druku i kliknij **Zapisz**.
-4. Zestawienie wydatków według miesięcy i kategorii jest w zakładce **Paragony**.
-5. Paragony usuwa się do zakładki **Kosz**, skąd można je przywrócić albo usunąć na stałe
-   (tego nie da się cofnąć).
+1. Connect the RPi power supply. The web page starts by itself; open `http://<RPi address>:8000`
+   on a computer or phone in the same local network.
+2. In the **Skanowanie** (scanning) tab click **Skanuj paragon** (scan receipt) and within 120 s
+   insert the receipt (up to 80 mm wide, flat, without creases) **print side down**. Let go of it
+   when the rollers start pulling it in, and after it is ejected take it out on the other side.
+3. After stitching and reading (usually several tens of seconds) the page goes to the receipt
+   subpage by itself. Compare the result with the paper receipt: first the highlighted rows (least
+   certain reading) and the **do sprawdzenia** (to check) tag (sum of the items different from the
+   receipt total). Correct the fields, assign categories, choose the print legibility and click
+   **Zapisz** (save).
+4. The summary of expenses by month and category is in the **Paragony** (receipts) tab.
+5. Receipts are deleted to the **Kosz** (bin) tab, from where they can be restored or deleted
+   permanently (this cannot be undone).
 
-| Komunikat | Co zrobić |
+| Message | What to do |
 |---|---|
-| Nie wykryto paragonu w ciągu 120 s | włóż paragon i kliknij **Skanuj paragon** ponownie |
-| Paragon nie dojechał do kamery | paragon się zaciął lub rolki się ślizgają; wyjmij go, wyprostuj i zeskanuj ponownie |
-| Zdjęcia zapisane, ale sklejanie lub OCR się nie udały | szczegóły w logu skanowania na stronie |
-| Skaner zajęty | `scanner.py` działa już poza stroną (np. z konsoli); poczekaj na jego koniec |
-| Skanowanie przerwane | paragon, który został w podajniku, wyjmij ręcznie |
+| Nie wykryto paragonu w ciągu 120 s (no receipt detected within 120 s) | insert the receipt and click **Skanuj paragon** again |
+| Paragon nie dojechał do kamery (the receipt did not reach the camera) | the receipt jammed or the rollers slip; take it out, straighten it and scan it again |
+| Zdjęcia zapisane, ale sklejanie lub OCR się nie udały (photos saved, but stitching or OCR failed) | details in the scanning log on the web page |
+| Skaner zajęty (scanner busy) | `scanner.py` is already running outside the web page (e.g. from the console); wait until it ends |
+| Skanowanie przerwane (scanning interrupted) | take out by hand the receipt that stayed in the feeder |
 
-**Bezpieczeństwo:** nie wkładaj palców ani innych przedmiotów do szczeliny w trakcie
-skanowania, nie wyciągaj paragonu na siłę (najpierw **Przerwij skanowanie**) i nie odłączaj
-zasilania w trakcie skanowania i odczytu.
+**Safety:** do not put fingers or other objects into the slot during scanning, do not pull the
+receipt out by force (first **Przerwij skanowanie**, stop scanning) and do not disconnect the
+power during scanning and reading.

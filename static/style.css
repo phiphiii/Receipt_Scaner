@@ -1,4 +1,4 @@
-/* Skaner paragonów - styl strony (ciemny motyw + akcent cyan) */
+/* Receipt scanner - page style (dark theme + cyan accent) */
 
 *{
     box-sizing: border-box;
@@ -28,7 +28,7 @@ h2{
     margin: 22px 0px 8px 0px;
 }
 
-/* pasek u góry */
+/* top bar */
 #banner{
     background-color: rgb(60,60,60);
     overflow: hidden;
@@ -73,7 +73,7 @@ h2{
     color: rgb(30,30,30);
 }
 
-/* wyśrodkowany wrapper */
+/* centred wrapper */
 #dayglow{
     width: 96%;
     max-width: 1450px;
@@ -102,7 +102,7 @@ h2{
     font-size: 13px;
 }
 
-/* nagłówek z przyciskami po prawej */
+/* header with buttons on the right */
 .tytul{
     overflow: hidden;
     margin-bottom: 10px;
@@ -137,7 +137,7 @@ h2{
     color: rgb(170,170,170);
 }
 
-/* komunikaty */
+/* messages */
 .komunikat{
     border-radius: 5px;
     padding: 10px 14px;
@@ -162,8 +162,8 @@ h2{
     background-color: rgb(70,70,70);
 }
 
-/* tabele */
-/* separate + overflow hidden, bo przy collapse border-radius nie działa */
+/* tables */
+/* separate + overflow hidden, because border-radius does not work with collapse */
 table{
     border-collapse: separate;
     border-spacing: 0px;
@@ -231,7 +231,7 @@ tfoot td{
     background-color: #8a5a00;
 }
 
-/* zestawienie miesięcy */
+/* monthly summary */
 .przewijane{
     overflow-x: auto;
 }
@@ -258,7 +258,7 @@ tfoot td{
     background-color: #00bcd4;
 }
 
-/* przyciski */
+/* buttons */
 input, select, button{
     font-family: inherit;
     font-size: 14px;
@@ -335,7 +335,7 @@ button:disabled, button:disabled:hover{
     text-align: right;
 }
 
-/* strona paragonu: zdjęcia po lewej, tabela po prawej */
+/* receipt page: images on the left, table on the right */
 #left_side{
     float: left;
     width: 30%;
@@ -453,7 +453,7 @@ tr.rozna td{
     min-width: 280px;
 }
 
-/* skanowanie */
+/* scanning */
 #pudlo{
     border-radius: 5px;
     max-width: 900px;
@@ -468,7 +468,7 @@ tr.rozna td{
     margin: 0px 0px 4px 0px;
 }
 
-/* logi bez zaokrągleń, mają wyglądać jak terminal */
+/* logs without rounded corners, they should look like a terminal */
 #log{
     border-radius: 0px;
     background-color: rgb(19,19,19);
@@ -484,7 +484,7 @@ tr.rozna td{
     display: inline-block;
 }
 
-/* telefon - wszystko jedno pod drugim */
+/* phone - everything stacked vertically */
 @media (max-width: 900px){
     #left_side, #right_side{
         float: none;
@@ -534,7 +534,7 @@ tr.rozna td{
     color: rgb(230,230,230);
 }
 
-/* formularz łapie floaty (sprawdzony / druk), inaczej nagłówek pod nim wjeżdża obok */
+/* the form contains its floats (sprawdzony / druk), otherwise the heading below slides next to them */
 #right_side form{
     overflow: hidden;
 }
