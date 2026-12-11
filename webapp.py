@@ -131,7 +131,7 @@ SCANNER_SCRIPT = Path(__file__).with_name("scanner.py")  # Started with --once b
 SCAN_WAIT_TIMEOUT = 120                   # How long the scanner started from the page waits for a receipt [s]
 SCAN_LOG_NAME = ".web_scan.log"           # Output of the scanner started from the page (inside BASE_CAPTURE_DIR)
 SCAN_LOG_TAIL_LINES = 12                  # Number of last log lines shown on the scanning page
-SCANNER_PROCESS_PATTERN = r"python3? .*scanner\.py"  # Same pattern as update_from_github.sh (pgrep -f)
+SCANNER_PROCESS_PATTERN = r"python3? .*scanner\.py"  # Matched with pgrep -f
 
 PREVIEW_WIDTH_PX = 900                    # Width of the preview images shown on the page [px]
 PREVIEW_JPEG_QUALITY = 85                 # JPEG quality of the previews [%]
