@@ -1,6 +1,6 @@
 # systemd unit of the receipt web page (webapp.py), started on boot.
 # Install with ./install_web_service.sh: it replaces __USER__ and __DIR__ with the
-# current user and the RPI_Code folder and copies the file to /etc/systemd/system/.
+# current user and the repository folder and copies the file to /etc/systemd/system/.
 [Unit]
 Description=Skaner paragonow - strona z paragonami (webapp.py)
 After=network-online.target
